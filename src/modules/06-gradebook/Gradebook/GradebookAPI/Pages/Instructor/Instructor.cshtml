@@ -1,0 +1,73 @@
+﻿@page
+@model GradebookAPI.Pages.Instructor.InstructorModel
+@{
+    ViewData["Title"] = "Instructor Gradebook";
+}
+
+<div class="py-4">
+    <h1>Instructor Gradebook</h1>
+    <p class="text-muted">
+        Manage course assessments and student grades.
+    </p>
+
+    <hr />
+
+    <div class="mb-4">
+        <label for="courseSelect" class="form-label">
+            Select Course
+        </label>
+
+        <select id="courseSelect" class="form-select">
+            <option value="">Select a course...</option>
+        </select>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2 class="h4">Assessments</h2>
+
+        <button class="btn btn-primary" disabled>
+            Add Assessment
+        </button>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-bordered table-hover">
+            <thead class="table-light">
+                <tr>
+                    <th>Assessment</th>
+                    <th>Category</th>
+                    <th>Maximum Score</th>
+                    <th>Weight</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td colspan="5" class="text-center text-muted">
+                        Select a course to view assessments.
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <h2 class="h4 mt-4">Student Grades</h2>
+
+    <div class="table-responsive">
+        <table class="table table-bordered table-hover">
+            <thead class="table-light">
+                <tr>
+                    <th>Student</th>
+                    <th>Overall Grade</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td colspan="2" class="text-center text-muted">
+                        Select a course to view student grades.
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
