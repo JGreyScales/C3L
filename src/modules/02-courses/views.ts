@@ -70,8 +70,13 @@ function layout(opts: { base: string; pageTitle: string; body: string }): string
 // return. If I need to change what a page looks like, I only touch one function.
 
 // Dashboard: list of all courses as cards, plus the two action buttons.
-export function dashboardPage(base: string, courses: Course[], showArchived = false): string {
-  const visible = showArchived ? courses : courses.filter((c) => !c.archived)
+export function dashboardPage(
+    base: string,
+    courses: Course[],
+    instructors: Instructor[] = [],
+    showArchived = false,
+): string {
+    const visible = showArchived ? courses : courses.filter((c) => !c.archived)
     const cards = visible
   .map((c) => {
     const archivedBadge = c.archived ? ' <span class="badge">ARCHIVED</span>' : ''
@@ -85,6 +90,7 @@ export function dashboardPage(base: string, courses: Course[], showArchived = fa
         <p>${escapeHtml(c.description)}</p>
         <p>Capacity: ${c.capacity}</p>
         <p>Section: ${escapeHtml(c.section)} · Starts: ${escapeHtml(c.startDate)}</p>
+        <p>Instructor: ${escapeHtml(instructors.find((i) => i.id === c.instructorId)?.name ?? 'Unassigned')}</p>
         <a href="${base}/${c.id}/edit">Edit Course</a>
         <form method="POST" action="${base}/${c.id}/${archiveAction}" class="inline-form">
           <button type="submit">${archiveLabel}</button>

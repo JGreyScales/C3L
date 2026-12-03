@@ -1,8 +1,6 @@
 // index.ts
-// The "brain" of module 2. It holds the course data and defines every route.
-// All the HTML is in views.ts, all the CSS is in styles.ts - this file just
-// wires them together with the data.
-// Sprint 3 update: we swapped the plain array for a SQLite database! 
+// The "brain" of module 2. Routes live here; HTML is in views.ts; CSS is in
+// styles.ts. Data is backed by SQLite (see db/database.ts).
 
 import { Elysia } from 'elysia'
 import { defineModule, moduleBase } from '../../core/defineModule'
@@ -23,9 +21,8 @@ import { docsPage } from './docsPage'
 
 const base = moduleBase(import.meta.dir)
 
-// Instructors are still just a hardcoded array for now. 
-// Module 1 is supposed to have the real user accounts, but we haven't hooked 
-// their API up to ours yet. That's a problem for future Jas.
+// Hardcoded instructor list. Module 1 owns real user accounts; that hookup is
+// a separate task, so this is a placeholder until then.
 const instructors: Instructor[] = [
   { id: 'inst-1', name: 'Dr. Ada Lovelace' },
   { id: 'inst-2', name: 'Prof. Alan Turing' },
@@ -142,8 +139,7 @@ export default defineModule({
     // dashboard
     .get('/', ({ query }) => {
       const showArchived = query.archived === '1'
-      // Swapped `courses` for `listCourses()` so it actually fetches from the DB
-      return dashboardPage(base, listCourses(), showArchived)
+      return dashboardPage(base, listCourses(), instructors, showArchived)
     })
 
     // read-only catalog

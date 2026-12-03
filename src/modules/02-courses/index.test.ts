@@ -265,3 +265,16 @@ test('JSON API returns startDate and section on every course', async () => {
     expect(one?.startDate).toBe('2026-01-10')
     expect(one?.section).toBe('Section A')
 })
+
+// ---- Dashboard instructor display ----
+
+test('Dashboard card shows "Unassigned" when no instructor is set', async () => {
+    const html = await (await get('/')).text()
+    expect(html).toContain('Instructor: Unassigned')
+})
+
+test('Dashboard card shows the instructor name after assignment', async () => {
+    await postForm('/1/assign-instructor', { instructorId: 'inst-2' })
+    const html = await (await get('/')).text()
+    expect(html).toContain('Instructor: Prof. Alan Turing')
+})
