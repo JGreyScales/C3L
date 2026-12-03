@@ -246,3 +246,22 @@ test('Empty catalog search returns all courses', async () => {
     expect(html).toContain('PROG2020')
     expect(html).toContain('CSCN72030')
 })
+
+// ---- API shape (docs parity) ----
+// The Sprint 3 SQLite migration added startDate and section. Assert they're
+// actually on the JSON payload, so the OpenAPI spec and API.md can't silently
+// drift from the code again.
+
+test('JSON API returns startDate and section on every course', async () => {
+    const data = (await (await get('/api/courses')).json()) as {
+        courses: Array<{ id: string; startDate: string; section: string }>
+    }
+    expect(data.courses.length).toBeGreaterThan(0)
+    for (const c of data.courses) {
+        expect(typeof c.startDate).toBe('string')
+        expect(typeof c.section).toBe('string')
+    }
+    const one = data.courses.find((c) => c.id === '1')
+    expect(one?.startDate).toBe('2026-01-10')
+    expect(one?.section).toBe('Section A')
+})

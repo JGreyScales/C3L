@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Module 2 - Course Management
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Courses, catalog, enrollment, instructor assignment, and archive for the C3L LMS.
 
@@ -14,7 +14,10 @@ info:
       user-facing HTML.
     - IDs are strings. Course IDs are UUIDs for user-created courses and the
       literals "1"/"2" for seed data.
-    - All data is in-memory and resets on server restart. No persistence yet.
+    - Data is persisted to SQLite at
+      `./src/modules/02-courses/db/courses.sqlite`. Seed courses "1" and "2"
+      are re-inserted on startup via `INSERT OR IGNORE`, so they survive
+      restarts but never duplicate.
 servers:
   - url: /02-courses
     description: Relative to wherever the LMS is hosted. Override in Swagger UI or Postman.
@@ -66,6 +69,8 @@ paths:
                     title: Advanced Software Development Tools
                     description: Learning Git, Bun, and web development.
                     capacity: 30
+                    startDate: '2026-01-10'
+                    section: Section A
                     enrollments: []
                     instructorId: null
                     archived: false
@@ -74,6 +79,8 @@ paths:
                     title: System Architecture
                     description: Designing backend systems and APIs.
                     capacity: 35
+                    startDate: '2026-01-10'
+                    section: Section B
                     enrollments: [student-42]
                     instructorId: inst-1
                     archived: false
@@ -106,6 +113,17 @@ paths:
       description: |
         Same course data as the dashboard but with no edit/archive controls.
         Archived courses are always hidden here, even with a query param.
+        Supports case-insensitive substring search across `code` and `title`.
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+          description: |
+            Case-insensitive substring match on `code` or `title`. Empty or
+            omitted returns all (active) courses.
+          example: prog
       responses:
         '200':
           $ref: '#/components/responses/HtmlPage'
@@ -156,9 +174,10 @@ paths:
       tags: [Forms]
       summary: Submit the edit-course form
       description: |
-        Only the four form fields (code, title, description, capacity) are
-        updated. enrollments, instructorId, and archived are untouched by
-        this route — see the assign-instructor and archive routes.
+        Only the six form fields (code, title, description, capacity,
+        startDate, section) are updated. enrollments, instructorId, and
+        archived are untouched by this route — see the assign-instructor and
+        archive routes.
       parameters:
         - $ref: '#/components/parameters/CourseId'
       requestBody:
@@ -301,7 +320,7 @@ components:
     Course:
       type: object
       description: A single course. All fields are always present.
-      required: [id, code, title, description, capacity, enrollments, instructorId, archived]
+      required: [id, code, title, description, capacity, startDate, section, enrollments, instructorId, archived]
       properties:
         id:
           type: string
@@ -326,6 +345,15 @@ components:
             an edit. Consumers checking "is it full?" should compare
             enrollments.length >= capacity.
           example: 30
+        startDate:
+          type: string
+          format: date
+          description: ISO date (YYYY-MM-DD). The date the course starts.
+          example: '2026-01-10'
+        section:
+          type: string
+          description: Free-form section label. Not guaranteed unique.
+          example: Section A
         enrollments:
           type: array
           description: |
@@ -354,10 +382,10 @@ components:
     CourseFormInput:
       type: object
       description: |
-        The four fields the create/edit form submits. Note that enrollments,
+        The six fields the create/edit form submits. Note that enrollments,
         instructorId, and archived are intentionally absent — they're managed
         by their own routes and can't be clobbered by an edit.
-      required: [code, title, description, capacity]
+      required: [code, title, description, capacity, startDate, section]
       properties:
         code:
           type: string
@@ -372,6 +400,13 @@ components:
           type: integer
           minimum: 1
           example: 30
+        startDate:
+          type: string
+          format: date
+          example: '2026-01-10'
+        section:
+          type: string
+          example: Section A
 
   responses:
 
