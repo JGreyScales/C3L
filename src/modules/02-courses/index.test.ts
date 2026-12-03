@@ -278,3 +278,30 @@ test('Dashboard card shows the instructor name after assignment', async () => {
     const html = await (await get('/')).text()
     expect(html).toContain('Instructor: Prof. Alan Turing')
 })
+
+// ---- Dashboard search ----
+
+test('Dashboard search by code', async () => {
+    const html = await (await get('/?q=prog2020')).text()
+    expect(html).toContain('PROG2020')
+    expect(html).not.toContain('CSCN72030')
+})
+
+test('Dashboard search by title', async () => {
+    const html = await (await get('/?q=architecture')).text()
+    expect(html).toContain('CSCN72030')
+    expect(html).not.toContain('PROG2020')
+})
+
+test('Dashboard search with no matches shows empty state', async () => {
+    const html = await (await get('/?q=zzznomatch')).text()
+    expect(html).toContain('No courses match your search')
+})
+
+test('Dashboard search preserves archived toggle', async () => {
+    await postForm('/2/archive', {})
+    const html = await (await get('/?q=sys&archived=1')).text()
+    expect(html).toContain('CSCN72030')       // archived still visible
+    expect(html).toContain('ARCHIVED')        // badge still shown
+    expect(html).toContain('name="archived" value="1"')  // hidden input preserved
+})

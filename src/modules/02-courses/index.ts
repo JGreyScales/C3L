@@ -139,7 +139,8 @@ export default defineModule({
     // dashboard
     .get('/', ({ query }) => {
       const showArchived = query.archived === '1'
-      return dashboardPage(base, listCourses(), instructors, showArchived)
+      const q = String(query.q ?? '').trim()
+      return dashboardPage(base, listCourses(), instructors, showArchived, q)
     })
 
     // read-only catalog

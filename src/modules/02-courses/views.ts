@@ -75,8 +75,11 @@ export function dashboardPage(
     courses: Course[],
     instructors: Instructor[] = [],
     showArchived = false,
+    q = '',
 ): string {
-    const visible = showArchived ? courses : courses.filter((c) => !c.archived)
+    const needle = q.trim().toLowerCase()
+    const visible = (showArchived ? courses : courses.filter((c) => !c.archived))
+        .filter((c) => !needle || c.code.toLowerCase().includes(needle) || c.title.toLowerCase().includes(needle))
     const cards = visible
   .map((c) => {
     const archivedBadge = c.archived ? ' <span class="badge">ARCHIVED</span>' : ''
@@ -113,8 +116,13 @@ export function dashboardPage(
         </a>
         <a class="btn" href="${base}/docs" style="background:#666">API Docs</a>
       </p>
+      <form method="GET" action="${base}">
+        <input type="text" name="q" value="${escapeHtml(q)}" placeholder="Search by code or title" />
+        ${showArchived ? '<input type="hidden" name="archived" value="1" />' : ''}
+        <button type="submit">Search</button>
+      </form>
       <h2>All Courses</h2>
-      ${cards}
+      ${cards || '<p><em>No courses match your search.</em></p>'}
     `,
     })
 }
