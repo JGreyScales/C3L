@@ -128,7 +128,18 @@ async function readCourseForm(request: Request): Promise<CourseFormInput> {
     startDate: String(form.get('startDate') ?? '').trim(),
     section: String(form.get('section') ?? '').trim(),
   }
-} // <--- I added this missing closing bracket here!
+}
+
+// 1-indexed position of a student in the waitlist for a course.
+// Ordering is by rowid (insertion order), so first person to hit a full
+// course gets position 1.
+function waitlistPosition(courseId: string, studentId: string): number {
+  const rows = db
+    .prepare('SELECT student_id FROM waitlist WHERE course_id = ? ORDER BY rowid ASC')
+    .all(courseId) as { student_id: string }[]
+  const idx = rows.findIndex((r) => r.student_id === studentId)
+  return idx + 1
+}
 
 // ---- Routes ----
 // Each route is just: call a view function with the data it needs.
@@ -209,29 +220,115 @@ export default defineModule({
     // enrollment page (list + per-course enroll forms)
     .get('/enroll', () => enrollPage(base, listCourses()))
 
-    // handle the enroll form submit
-    .post('/:id/enroll', async ({ params, request }) => {
-      // 1. Look up the course using the new DB helper
+// handle the enroll form submit
+.post('/:id/enroll', async ({ params, request, set }) => {
+  const course = findCourse(params.id)
+  if (!course) {
+    set.status = 404
+    return notFoundPage(base)
+  }
+
+  const form = await request.formData()
+  const studentId = String(form.get('studentId') ?? '').trim()
+
+  if (!studentId) {
+    set.status = 400
+    return notFoundPage(base, 'Student ID is required')
+  }
+  if (course.enrollments.includes(studentId)) {
+    set.status = 404
+    return notFoundPage(base, 'Student is already enrolled')
+  }
+  if (course.waitlist.includes(studentId)) {
+    set.status = 404
+    return notFoundPage(base, 'Student is already on the waitlist')
+  }
+
+  if (course.enrollments.length < course.capacity) {
+    db.prepare('INSERT INTO enrollments (course_id, student_id) VALUES (?, ?)').run(
+      params.id,
+      studentId,
+    )
+    return successPage(base, 'Student Enrolled Successfully!')
+  }
+
+  db.prepare('INSERT INTO waitlist (course_id, student_id) VALUES (?, ?)').run(
+    params.id,
+    studentId,
+  )
+  const position = waitlistPosition(params.id, studentId)
+  return successPage(base, `Added to Waitlist (position ${position})`)
+})
+
+    // ---- Unenroll + leave-waitlist ----
+
+    .post('/:id/unenroll', async ({ params, request, set }) => {
       const course = findCourse(params.id)
-      if (!course) return notFoundPage(base)
+      if (!course) {
+        set.status = 404
+        return notFoundPage(base)
+      }
 
       const form = await request.formData()
       const studentId = String(form.get('studentId') ?? '').trim()
 
-      // 2. Run the exact same checks as before, but now `course.enrollments` 
-      // actually comes from the DB because of the `hydrate` function.
-      if (!studentId) return notFoundPage(base, 'Student ID is required')
-      if (course.enrollments.includes(studentId))
-        return notFoundPage(base, 'Student is already enrolled')
-      if (course.enrollments.length >= course.capacity)
-        return notFoundPage(base, 'Course is full')
+      if (!studentId) {
+        set.status = 400
+        return notFoundPage(base, 'Student ID is required')
+      }
+      if (!course.enrollments.includes(studentId)) {
+        set.status = 404
+        return notFoundPage(base, 'Student not enrolled')
+      }
 
-      // 3. Save it into the enrollments table instead of pushing to an array
-      db.prepare('INSERT INTO enrollments (course_id, student_id) VALUES (?, ?)').run(
+      db.prepare('DELETE FROM enrollments WHERE course_id = ? AND student_id = ?').run(
         params.id,
         studentId,
       )
-      return successPage(base, 'Student Enrolled Successfully!')
+
+      // Promote the oldest waitlist entry if there is one.
+      const next = db
+        .prepare('SELECT student_id FROM waitlist WHERE course_id = ? ORDER BY rowid ASC LIMIT 1')
+        .get(params.id) as { student_id: string } | undefined
+      if (next) {
+        db.prepare('INSERT INTO enrollments (course_id, student_id) VALUES (?, ?)').run(
+          params.id,
+          next.student_id,
+        )
+        db.prepare('DELETE FROM waitlist WHERE course_id = ? AND student_id = ?').run(
+          params.id,
+          next.student_id,
+        )
+        return successPage(base, `${studentId} removed. ${next.student_id} promoted from waitlist.`)
+      }
+
+      return successPage(base, `${studentId} removed from course.`)
+    })
+
+    .post('/:id/leave-waitlist', async ({ params, request, set }) => {
+      const course = findCourse(params.id)
+      if (!course) {
+        set.status = 404
+        return notFoundPage(base)
+      }
+
+      const form = await request.formData()
+      const studentId = String(form.get('studentId') ?? '').trim()
+
+      if (!studentId) {
+        set.status = 400
+        return notFoundPage(base, 'Student ID is required')
+      }
+      if (!course.waitlist.includes(studentId)) {
+        set.status = 404
+        return notFoundPage(base, 'Student not on the waitlist')
+      }
+
+      db.prepare('DELETE FROM waitlist WHERE course_id = ? AND student_id = ?').run(
+        params.id,
+        studentId,
+      )
+      return successPage(base, `${studentId} left the waitlist.`)
     })
 
     // ---- Archive ----

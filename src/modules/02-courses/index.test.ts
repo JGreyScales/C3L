@@ -169,7 +169,13 @@ test('Edit page form has every course field, so saving it keeps them', async () 
 // Helper so I don't repeat the API-read boilerplate for every archive test.
 const getCourse = async (id: string) => {
     const data = (await (await get('/api/courses')).json()) as {
-        courses: Array<{ id: string; archived: boolean; capacity: number; enrollments: string[] }>
+        courses: Array<{
+            id: string
+            archived: boolean
+            capacity: number
+            enrollments: string[]
+            waitlist: string[]
+        }>
     }
     return data.courses.find((c) => c.id === id)
 }
@@ -317,4 +323,94 @@ test('JSON API includes waitlist array on every course', async () => {
         expect(Array.isArray(c.waitlist)).toBe(true)
         expect(c.waitlist).toEqual([])   // nobody waitlisted yet
     }
+})
+
+// ---- Waitlist flow ----
+
+// Helper to spin up a capacity-1 course for waitlist tests.
+const makeTinyCourse = async (code: string): Promise<string> => {
+    await postForm('/create', {
+        code,
+        title: `Tiny ${code}`,
+        description: 'capacity-one course',
+        capacity: '1',
+        startDate: '2026-01-10',
+        section: 'Section T',
+    })
+    const data = (await (await get('/api/courses')).json()) as {
+        courses: Array<{ id: string; code: string }>
+    }
+    return data.courses.find((c) => c.code === code)!.id
+}
+
+test('Waitlist positions increment in order', async () => {
+    const id = await makeTinyCourse('WL101')
+    await postForm(`/${id}/enroll`, { studentId: 'a' })
+    const r1 = await postForm(`/${id}/enroll`, { studentId: 'b' })
+    const r2 = await postForm(`/${id}/enroll`, { studentId: 'c' })
+    expect(await r1.text()).toContain('position 1')
+    expect(await r2.text()).toContain('position 2')
+})
+
+test('Duplicate waitlist attempt is rejected', async () => {
+    const id = await makeTinyCourse('WL102')
+    await postForm(`/${id}/enroll`, { studentId: 'a' })
+    await postForm(`/${id}/enroll`, { studentId: 'b' })
+    const dup = await postForm(`/${id}/enroll`, { studentId: 'b' })
+    expect(dup.status).toBe(404)
+    expect(await dup.text()).toContain('already on the waitlist')
+})
+
+test('Waitlist count shows on enrollment page', async () => {
+    const id = await makeTinyCourse('WL103')
+    await postForm(`/${id}/enroll`, { studentId: 'a' })
+    await postForm(`/${id}/enroll`, { studentId: 'b' })
+    const html = await (await get('/enroll')).text()
+    expect(html).toContain('Waitlisted: 1')
+})
+
+test('Unenroll promotes oldest waitlist entry', async () => {
+    const id = await makeTinyCourse('WL104')
+    await postForm(`/${id}/enroll`, { studentId: 'a' })
+    await postForm(`/${id}/enroll`, { studentId: 'b' })  // waitlist 1
+    await postForm(`/${id}/enroll`, { studentId: 'c' })  // waitlist 2
+
+    await postForm(`/${id}/unenroll`, { studentId: 'a' })
+    const after = await getCourse(id)
+    expect(after?.enrollments).toEqual(['b'])
+    expect(after?.waitlist).toEqual(['c'])
+})
+
+test('Unenroll with empty waitlist just removes', async () => {
+    const id = await makeTinyCourse('WL105')
+    await postForm(`/${id}/enroll`, { studentId: 'a' })
+    const response = await postForm(`/${id}/unenroll`, { studentId: 'a' })
+    expect(response.status).toBe(200)
+    const after = await getCourse(id)
+    expect(after?.enrollments).toEqual([])
+    expect(after?.waitlist).toEqual([])
+})
+
+test('Unenroll a non-enrolled student returns 404', async () => {
+    const id = await makeTinyCourse('WL106')
+    const response = await postForm(`/${id}/unenroll`, { studentId: 'nobody' })
+    expect(response.status).toBe(404)
+})
+
+test('Leave-waitlist removes from waitlist only', async () => {
+    const id = await makeTinyCourse('WL107')
+    await postForm(`/${id}/enroll`, { studentId: 'a' })
+    await postForm(`/${id}/enroll`, { studentId: 'b' })
+    const response = await postForm(`/${id}/leave-waitlist`, { studentId: 'b' })
+    expect(response.status).toBe(200)
+    const after = await getCourse(id)
+    expect(after?.enrollments).toEqual(['a'])
+    expect(after?.waitlist).toEqual([])
+})
+
+test('Leave-waitlist on an enrolled student returns 404', async () => {
+    const id = await makeTinyCourse('WL108')
+    await postForm(`/${id}/enroll`, { studentId: 'a' })
+    const response = await postForm(`/${id}/leave-waitlist`, { studentId: 'a' })
+    expect(response.status).toBe(404)
 })

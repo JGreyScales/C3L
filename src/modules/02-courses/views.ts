@@ -247,18 +247,45 @@ export function notFoundPage(base: string, message = 'Course not found'): string
     `,
          })
 }
-// Enrollment page: a card per course with an inline "Enroll" form.
+// Enrollment page: a card per course with enroll form, plus a compact list of
+// who's enrolled and who's waiting, each with a small "remove" button.
 export function enrollPage(base: string, courses: Course[]): string {
     const forms = courses
         .map((c) => {
+            const enrolledList = c.enrollments
+                .map(
+                    (sid) => `
+              <li>${escapeHtml(sid)}
+                <form method="POST" action="${base}/${c.id}/unenroll" class="inline-form">
+                  <input type="hidden" name="studentId" value="${escapeHtml(sid)}" />
+                  <button type="submit">Remove</button>
+                </form>
+              </li>`,
+                )
+                .join('')
+
+            const waitlistList = c.waitlist
+                .map(
+                    (sid, i) => `
+              <li>#${i + 1} ${escapeHtml(sid)}
+                <form method="POST" action="${base}/${c.id}/leave-waitlist" class="inline-form">
+                  <input type="hidden" name="studentId" value="${escapeHtml(sid)}" />
+                  <button type="submit">Leave</button>
+                </form>
+              </li>`,
+                )
+                .join('')
+
             return `
       <div class="card">
         <h3>${escapeHtml(c.code)}: ${escapeHtml(c.title)}</h3>
-        <p>Enrolled: ${c.enrollments.length} / ${c.capacity}</p>
+        <p>Enrolled: ${c.enrollments.length} / ${c.capacity} · Waitlisted: ${c.waitlist.length}</p>
         <form method="POST" action="${base}/${c.id}/enroll">
           <label>Student ID<br /><input type="text" name="studentId" required /></label>
           <button type="submit">Enroll</button>
         </form>
+        ${c.enrollments.length > 0 ? `<h4>Enrolled</h4><ul>${enrolledList}</ul>` : ''}
+        ${c.waitlist.length > 0 ? `<h4>Waitlist</h4><ul>${waitlistList}</ul>` : ''}
       </div>`
         })
         .join('')
