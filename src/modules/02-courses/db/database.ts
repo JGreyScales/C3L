@@ -36,7 +36,17 @@ db.exec(`
     PRIMARY KEY (course_id, student_id),
     FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
   );
-`)
+
+  -- Waitlist for courses that are at capacity. Same shape as enrollments so
+  -- the promotion logic stays simple. Ordering is by rowid (insertion order),
+  -- so no timestamp column needed.
+  CREATE TABLE IF NOT EXISTS waitlist (
+    course_id TEXT NOT NULL,
+    student_id TEXT NOT NULL,
+    PRIMARY KEY (course_id, student_id),
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
+  );
+`);
 
 // We still need those two sample courses from Sprint 1 to show up when we first run it.
 // `INSERT OR IGNORE` is a life saver here. It means "try to insert this, but if a row 

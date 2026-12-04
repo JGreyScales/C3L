@@ -22,6 +22,7 @@ export type Course = {
     startDate: string     
     section: string 
     enrollments: string[]          // student ids — empty for a new course
+    waitlist: string[]             // student ids queued when capacity is hit
     instructorId: string | null    // null = no instructor assigned yet
     archived: boolean              // false = active, true = hidden from catalogs
 }

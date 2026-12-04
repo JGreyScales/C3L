@@ -49,11 +49,13 @@ type CourseRow = {
 // Because enrollments are in a separate table, I need to ask the DB for them 
 // separately when building a Course object.
 const enrollmentsStmt = db.prepare('SELECT student_id FROM enrollments WHERE course_id = ?')
+const waitlistStmt = db.prepare('SELECT student_id FROM waitlist WHERE course_id = ?')
 
 // This takes the ugly DB row, grabs its enrollments, and spits out a nice 
 // clean Course object that views.ts actually understands.
 function hydrate(row: CourseRow): Course {
   const enrolled = enrollmentsStmt.all(row.id) as { student_id: string }[]
+  const waitlisted = waitlistStmt.all(row.id) as { student_id: string }[]
   return {
     id: row.id,
     code: row.code,
@@ -63,8 +65,9 @@ function hydrate(row: CourseRow): Course {
     startDate: row.startDate,
     section: row.section,
     instructorId: row.instructorId,
-    archived: row.archived === 1, // turn 1 back into true
-    enrollments: enrolled.map((e) => e.student_id), // turn [{student_id: 'ahmed'}] into ['ahmed']
+    archived: row.archived === 1,
+    enrollments: enrolled.map((e) => e.student_id),
+    waitlist: waitlisted.map((w) => w.student_id),
   }
 }
 

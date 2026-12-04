@@ -14,7 +14,7 @@ import { db } from './db/database'
 // SQLite persists to disk, unlike the old in-memory array. Without this reset,
 // test 1's archive call pollutes test 14's expectations.
 beforeEach(() => {
-    db.exec('DELETE FROM enrollments; DELETE FROM courses;')
+    db.exec('DELETE FROM waitlist; DELETE FROM enrollments; DELETE FROM courses;')
 
     db.prepare(`
     INSERT INTO courses (id, code, title, description, capacity, startDate, section, instructorId, archived)
@@ -304,4 +304,17 @@ test('Dashboard search preserves archived toggle', async () => {
     expect(html).toContain('CSCN72030')       // archived still visible
     expect(html).toContain('ARCHIVED')        // badge still shown
     expect(html).toContain('name="archived" value="1"')  // hidden input preserved
+})
+
+// ---- Waitlist schema ----
+
+test('JSON API includes waitlist array on every course', async () => {
+    const data = (await (await get('/api/courses')).json()) as {
+        courses: Array<{ id: string; waitlist: string[] }>
+    }
+    expect(data.courses.length).toBeGreaterThan(0)
+    for (const c of data.courses) {
+        expect(Array.isArray(c.waitlist)).toBe(true)
+        expect(c.waitlist).toEqual([])   // nobody waitlisted yet
+    }
 })
