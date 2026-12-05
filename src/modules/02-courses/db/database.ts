@@ -4,11 +4,15 @@
 // I tried to copy the general structure of how Module 8 did theirs so we stay consistent.
 
 import { Database } from 'bun:sqlite'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 
 // This creates the actual .sqlite file inside our module folder.
 // Note to self: make sure the .gitignore file in this folder actually ignores *.sqlite
 // so I don't accidentally commit the database file to GitHub.
-export const db = new Database('./src/modules/02-courses/db/courses.sqlite')
+const dbDir = import.meta.dir
+mkdirSync(dbDir, { recursive: true })
+export const db = new Database(join(dbDir, 'courses.sqlite'))
 
 // OK, so this creates the tables. 
 // The `IF NOT EXISTS` part is super important. Because this file runs every time the 
