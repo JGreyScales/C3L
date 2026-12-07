@@ -1,22 +1,18 @@
-using GradebookAPI.Data;
 using GradebookAPI.DataTransferObjects;
 using GradebookAPI.Models;
+using GradebookAPI.Services;
+using GradebookAPI.Services.Interfaces;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace GradebookAPI.Controllers;
 
 public class GradesController : V1ApiController
 {
-    private readonly ILogger<GradesController> _logger;
-    private readonly GradebookDbContext _context;
+    private readonly IGradeService _gradeService;
 
-    public GradesController(
-        ILogger<GradesController> logger,
-        GradebookDbContext context)
+    public GradesController(IGradeService gradeService)
     {
-        _logger = logger;
-        _context = context;
+        _gradeService = gradeService;
     }
 
     [HttpPost]
@@ -27,78 +23,19 @@ public class GradesController : V1ApiController
     public async Task<IActionResult> Create(
         [FromBody] CreateGradeRequest request)
     {
-        // Validate the student identifier.
-        if (string.IsNullOrWhiteSpace(request.StudentId))
+        try
         {
-            return BadRequest("Student ID is required.");
+            var grade = await _gradeService.CreateAsync(request);
+
+            return CreatedAtAction(
+                nameof(GetById),
+                new { id = grade.Id },
+                grade);
         }
-
-        // Validate the assessment identifier.
-        if (request.AssessmentId == Guid.Empty)
+        catch (GradeException ex)
         {
-            return BadRequest("A valid assessment ID is required.");
+            return HandleGradeException(ex);
         }
-
-        // Validate the score.
-        if (request.Score is < 0 or > 100000)
-        {
-            return BadRequest(
-                "Score must be between 0 and 100000.");
-        }
-
-        // Find the assessment being graded.
-        var assessment = await _context.Assessments
-            .FirstOrDefaultAsync(a => a.Id == request.AssessmentId);
-
-        if (assessment == null)
-        {
-            return NotFound("Assessment not found.");
-        }
-
-        // The score cannot exceed the assessment's maximum.
-        if (request.Score > assessment.MaxScore)
-        {
-            return BadRequest(
-                "Score cannot exceed the assessment's maximum score.");
-        }
-
-        // A student can only have one grade per assessment.
-        var gradeExists = await _context.Grades
-            .AnyAsync(g =>
-                g.StudentId == request.StudentId.Trim() &&
-                g.AssessmentId == request.AssessmentId);
-
-        if (gradeExists)
-        {
-            return Conflict(
-                "A grade already exists for this student and assessment.");
-        }
-
-        // Create the grade record.
-        var grade = new Grade
-        {
-            Id = Guid.NewGuid(),
-            StudentId = request.StudentId.Trim(),
-            AssessmentId = request.AssessmentId,
-            Score = request.Score,
-            GradedAt = DateTimeOffset.UtcNow
-        };
-
-        // Save the grade to SQLite.
-        _context.Grades.Add(grade);
-        await _context.SaveChangesAsync();
-
-        // Log successful grade creation.
-        _logger.LogInformation(
-            "Created grade {GradeId} for assessment {AssessmentId}",
-            grade.Id,
-            grade.AssessmentId);
-
-        return CreatedAtAction(
-            nameof(GetById),
-            new { id = grade.Id },
-            grade
-        );
     }
 
     [HttpGet]
@@ -107,21 +44,14 @@ public class GradesController : V1ApiController
     [ProducesResponseType(StatusCodes.Status404NotFound, Type = typeof(string))]
     public async Task<IActionResult> GetById(Guid id)
     {
-        if (id == Guid.Empty)
+        try
         {
-            return BadRequest("A valid grade ID is required.");
+            return Ok(await _gradeService.GetByIdAsync(id));
         }
-
-        var grade = await _context.Grades
-            .AsNoTracking()
-            .FirstOrDefaultAsync(g => g.Id == id);
-
-        if (grade == null)
+        catch (GradeException ex)
         {
-            return NotFound("Grade not found.");
+            return HandleGradeException(ex);
         }
-
-        return Ok(grade);
     }
 
     [HttpGet]
@@ -130,29 +60,15 @@ public class GradesController : V1ApiController
     [ProducesResponseType(StatusCodes.Status404NotFound, Type = typeof(string))]
     public async Task<IActionResult> GetByAssessmentId(Guid assessmentId)
     {
-        // Validate the assessment identifier.
-        if (assessmentId == Guid.Empty)
+        try
         {
-            return BadRequest("A valid assessment ID is required.");
+            return Ok(await _gradeService
+                .GetByAssessmentIdAsync(assessmentId));
         }
-
-        // Check that the assessment exists.
-        var assessmentExists = await _context.Assessments
-            .AnyAsync(a => a.Id == assessmentId);
-
-        if (!assessmentExists)
+        catch (GradeException ex)
         {
-            return NotFound("Assessment not found.");
+            return HandleGradeException(ex);
         }
-
-        // Retrieve all grades associated with the assessment.
-        var grades = await _context.Grades
-            .AsNoTracking()
-            .Where(g => g.AssessmentId == assessmentId)
-            .OrderBy(g => g.StudentId)
-            .ToListAsync();
-
-        return Ok(grades);
     }
 
     [HttpGet]
@@ -160,23 +76,15 @@ public class GradesController : V1ApiController
     [ProducesResponseType(StatusCodes.Status400BadRequest, Type = typeof(string))]
     public async Task<IActionResult> GetByStudentId(string studentId)
     {
-        // Validate the student identifier.
-        if (string.IsNullOrWhiteSpace(studentId))
+        try
         {
-            return BadRequest("Student ID is required.");
+            return Ok(await _gradeService
+                .GetByStudentIdAsync(studentId));
         }
-
-        // Remove unnecessary whitespace.
-        studentId = studentId.Trim();
-
-        // Retrieve all grades belonging to the student.
-        var grades = await _context.Grades
-            .AsNoTracking()
-            .Where(g => g.StudentId == studentId)
-            .OrderBy(g => g.AssessmentId)
-            .ToListAsync();
-
-        return Ok(grades);
+        catch (GradeException ex)
+        {
+            return HandleGradeException(ex);
+        }
     }
 
     [HttpGet]
@@ -184,31 +92,15 @@ public class GradesController : V1ApiController
     [ProducesResponseType(StatusCodes.Status400BadRequest, Type = typeof(string))]
     public async Task<IActionResult> GetByCourseId(string courseId)
     {
-        // Validate the course identifier.
-        if (string.IsNullOrWhiteSpace(courseId))
+        try
         {
-            return BadRequest("Course ID is required.");
+            return Ok(await _gradeService
+                .GetByCourseIdAsync(courseId));
         }
-
-        // Remove unnecessary whitespace.
-        courseId = courseId.Trim();
-
-        // Find assessments belonging to the course.
-        var assessmentIds = await _context.Assessments
-            .AsNoTracking()
-            .Where(a => a.CourseId == courseId)
-            .Select(a => a.Id)
-            .ToListAsync();
-
-        // Retrieve grades associated with those assessments.
-        var grades = await _context.Grades
-            .AsNoTracking()
-            .Where(g => assessmentIds.Contains(g.AssessmentId))
-            .OrderBy(g => g.AssessmentId)
-            .ThenBy(g => g.StudentId)
-            .ToListAsync();
-
-        return Ok(grades);
+        catch (GradeException ex)
+        {
+            return HandleGradeException(ex);
+        }
     }
 
     [HttpPut]
@@ -219,57 +111,14 @@ public class GradesController : V1ApiController
         Guid id,
         [FromBody] UpdateGradeRequest request)
     {
-        // Validate the grade identifier.
-        if (id == Guid.Empty)
+        try
         {
-            return BadRequest("A valid grade ID is required.");
+            return Ok(await _gradeService.UpdateAsync(id, request));
         }
-
-        // Validate the score.
-        if (request.Score is < 0 or > 100000)
+        catch (GradeException ex)
         {
-            return BadRequest("Score must be between 0 and 100000.");
+            return HandleGradeException(ex);
         }
-
-        // Find the grade being updated.
-        var grade = await _context.Grades
-            .FirstOrDefaultAsync(g => g.Id == id);
-
-        if (grade == null)
-        {
-            return NotFound("Grade not found.");
-        }
-
-        // Find the assessment associated with the grade.
-        var assessment = await _context.Assessments
-            .AsNoTracking()
-            .FirstOrDefaultAsync(a => a.Id == grade.AssessmentId);
-
-        if (assessment == null)
-        {
-            return NotFound("Assessment not found.");
-        }
-
-        // Ensure the new score does not exceed the maximum.
-        if (request.Score > assessment.MaxScore)
-        {
-            return BadRequest(
-                "Score cannot exceed the assessment's maximum score.");
-        }
-
-        // Update the score and grading timestamp.
-        grade.Score = request.Score;
-        grade.GradedAt = DateTimeOffset.UtcNow;
-
-        await _context.SaveChangesAsync();
-
-        // Log the successful update.
-        _logger.LogInformation(
-            "Updated grade {GradeId} for assessment {AssessmentId}",
-            grade.Id,
-            grade.AssessmentId);
-
-        return Ok(grade);
     }
 
     [HttpDelete]
@@ -278,31 +127,26 @@ public class GradesController : V1ApiController
     [ProducesResponseType(StatusCodes.Status404NotFound, Type = typeof(string))]
     public async Task<IActionResult> Delete(Guid id)
     {
-        // Validate the grade identifier.
-        if (id == Guid.Empty)
+        try
         {
-            return BadRequest("A valid grade ID is required.");
+            await _gradeService.DeleteAsync(id);
+
+            return NoContent();
         }
-
-        // Find the grade being deleted.
-        var grade = await _context.Grades
-            .FirstOrDefaultAsync(g => g.Id == id);
-
-        if (grade == null)
+        catch (GradeException ex)
         {
-            return NotFound("Grade not found.");
+            return HandleGradeException(ex);
         }
+    }
 
-        // Remove the grade from SQLite.
-        _context.Grades.Remove(grade);
-        await _context.SaveChangesAsync();
-
-        // Log the successful deletion.
-        _logger.LogInformation(
-            "Deleted grade {GradeId} for assessment {AssessmentId}",
-            grade.Id,
-            grade.AssessmentId);
-
-        return NoContent();
+    private IActionResult HandleGradeException(GradeException ex)
+    {
+        return ex.ErrorType switch
+        {
+            GradeErrorType.Validation => BadRequest(ex.Message),
+            GradeErrorType.NotFound => NotFound(ex.Message),
+            GradeErrorType.Conflict => Conflict(ex.Message),
+            _ => StatusCode(500, "An unexpected grade error occurred.")
+        };
     }
 }

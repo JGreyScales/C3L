@@ -10,6 +10,14 @@
         Manage course assessments and student grades.
     </p>
 
+    @if (Model.CurrentUser != null)
+    {
+    <p class="text-muted">
+        Signed in as <strong>@Model.CurrentUser.Name</strong>
+        (@Model.CurrentUser.Role)
+    </p>
+    }
+
     <hr />
 
     <div class="mb-4">
@@ -242,23 +250,235 @@
         </table>
     </div>
 
-    <h2 class="h4 mt-4">Student Grades</h2>
+    @if (!string.IsNullOrWhiteSpace(Model.CourseId))
+    {
+        <div class="card mt-4 mb-4">
+            <div class="card-header">
+                <h2 class="h5 mb-0">Category Weights</h2>
+            </div>
+
+            <div class="card-body">
+
+                <p class="text-muted">
+                    Configure the contribution of each assessment
+                    category to the overall course grade.
+                    Category weights must total 100%.
+                </p>
+
+                <form method="post"
+                      asp-page-handler="SaveCategoryWeights">
+
+                    <input type="hidden"
+                           name="CourseId"
+                           value="@Model.CourseId" />
+
+                    <div class="row">
+
+                        @foreach (var category in Model.Categories)
+                        {
+                        <div class="col-md-4 mb-3">
+
+                            <label class="form-label">
+                                @category
+                            </label>
+
+                            <div class="input-group">
+
+                                <input type="number"
+                                       name="weights[@category]"
+                                       value="@Model.GetCategoryWeight(category)"
+                                       class="form-control"
+                                       min="0"
+                                       max="100"
+                                       step="0.01"
+                                       required />
+
+                                <span class="input-group-text">
+                                    %
+                                </span>
+
+                            </div>
+                        </div>
+                        }
+
+                    </div>
+
+                    <p>
+                        <strong>Saved total:</strong>
+                        @(Model.CategoryWeights.Sum(
+                            w => w.WeightPercentage))%
+                    </p>
+
+                    @if (!Model.HasValidCategoryWeights)
+                    {
+                    <div class="alert alert-warning">
+                        Configure category weights totaling 100%
+                        to enable overall grade calculations.
+                    </div>
+                    }
+
+                    <button type="submit"
+                            class="btn btn-primary">
+                        Save Category Weights
+                    </button>
+
+                </form>
+            </div>
+        </div>
+    }
+
+    <div class="d-flex justify-content-between
+                align-items-center mt-4 mb-3">
+
+        <h2 class="h4 mb-0">Student Grades</h2>
+
+        @if (!string.IsNullOrWhiteSpace(Model.CourseId))
+        {
+        <a asp-page-handler="ExportReport"
+           asp-route-CourseId="@Model.CourseId"
+           class="btn btn-outline-success">
+
+            Export Grade Report (CSV)
+
+        </a>
+        }
+
+    </div>
 
     <div class="table-responsive">
         <table class="table table-bordered table-hover">
             <thead class="table-light">
                 <tr>
                     <th>Student</th>
+
+                    @foreach (var assessment in Model.Assessments)
+                    {
+                    <th>
+                        @assessment.Title
+                        <br />
+                        <small class="text-muted">
+                            / @assessment.MaxScore
+                        </small>
+                    </th>
+                    }
+
                     <th>Overall Grade</th>
+                    <th>Final Grade</th>
                 </tr>
             </thead>
 
             <tbody>
+                @if (string.IsNullOrWhiteSpace(Model.CourseId))
+                {
                 <tr>
-                    <td colspan="2" class="text-center text-muted">
+                    <td colspan="@(Model.Assessments.Count + 3)"
+                        class="text-center text-muted">
                         Select a course to view student grades.
                     </td>
                 </tr>
+                }
+                else if (Model.Students.Count == 0)
+                {
+                <tr>
+                    <td colspan="@(Model.Assessments.Count + 3)"
+                        class="text-center text-muted">
+                        No active students enrolled in this course.
+                    </td>
+                </tr>
+                }
+                else
+                {
+                @foreach (var student in Model.Students)
+                {
+                <tr>
+                    <td>@student.Name</td>
+
+                    @foreach (var assessment in Model.Assessments)
+                    {
+                        var grade = Model.FindGrade(student.Id, assessment.Id);
+
+                    <td>
+                        <form method="post"
+                              asp-page-handler="SaveGrade">
+
+                            <input type="hidden"
+                                   name="CourseId"
+                                   value="@Model.CourseId" />
+
+                            <input type="hidden"
+                                   name="studentId"
+                                   value="@student.Id" />
+
+                            <input type="hidden"
+                                   name="assessmentId"
+                                   value="@assessment.Id" />
+
+                            <div class="input-group input-group-sm">
+
+                                <input type="number"
+                                       name="score"
+                                       class="form-control"
+                                       value="@grade?.Score"
+                                       min="0"
+                                       max="@assessment.MaxScore"
+                                       step="0.01"
+                                       placeholder="Ungraded"
+                                       required />
+
+                                <button type="submit"
+                                        class="btn btn-primary">
+                                    Save
+                                </button>
+
+                            </div>
+                        </form>
+
+                        @if (grade != null)
+                            {
+                        <form method="post"
+                              asp-page-handler="DeleteGrade"
+                              class="mt-1"
+                              onsubmit="return confirm('Delete this grade?');">
+
+                            <input type="hidden"
+                                   name="CourseId"
+                                   value="@Model.CourseId" />
+
+                            <input type="hidden"
+                                   name="gradeId"
+                                   value="@grade.Id" />
+
+                            <button type="submit"
+                                    class="btn btn-sm btn-outline-danger">
+                                Delete
+                            </button>
+                        </form>
+                            }
+                    </td>
+                    }
+
+                    <td class="fw-bold">
+                        @{
+                            var overallGrade = Model.GetOverallGrade(student.Id);
+                        }
+
+                        @(overallGrade.HasValue
+                            ? $"{overallGrade.Value:F2}%"
+                            : "—")
+                    </td>
+
+                    <td class="fw-bold">
+                        @{
+                            var finalGrade = Model.GetFinalGrade(student.Id);
+                        }
+
+                        @(finalGrade.HasValue
+                            ? $"{finalGrade.Value:F2}%"
+                            : "Pending")
+                    </td>
+                </tr>
+                }
+            }
             </tbody>
         </table>
     </div>

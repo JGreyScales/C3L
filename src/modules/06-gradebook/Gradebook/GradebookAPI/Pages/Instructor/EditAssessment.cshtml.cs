@@ -9,7 +9,7 @@ namespace GradebookAPI.Pages.Instructor
     public class EditAssessmentModel : PageModel
     {
         private readonly IAssessmentService _assessmentService;
-        private readonly ICourseService _courseService;
+        private readonly IGradebookAuthorizationService _authorizationService;
 
         [BindProperty(SupportsGet = true)]
         public Guid Id { get; set; }
@@ -22,43 +22,54 @@ namespace GradebookAPI.Pages.Instructor
 
         public EditAssessmentModel(
             IAssessmentService assessmentService,
-            ICourseService courseService)
+            IGradebookAuthorizationService authorizationService)
         {
             _assessmentService = assessmentService;
-            _courseService = courseService;
+            _authorizationService = authorizationService;
         }
 
-        private async Task<bool> IsCourseAvailableAsync()
+        private async Task<IActionResult?> ValidateCourseAccessAsync()
         {
             try
             {
-                var courses = await _courseService.GetCoursesAsync();
+                var user = await _authorizationService
+                    .GetCurrentUserAsync();
 
-                return courses.Any(course =>
-                    course.Id == CourseId && !course.Archived);
+                if (user == null)
+                    return Unauthorized();
+
+                if (!await _authorizationService
+                    .CanManageCourseAsync(CourseId))
+                {
+                    return StatusCode(StatusCodes.Status403Forbidden);
+                }
+
+                return null;
             }
             catch (HttpRequestException)
             {
-                return false;
+                return StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
             catch (System.Text.Json.JsonException)
             {
-                return false;
+                return StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
             catch (InvalidOperationException)
             {
-                return false;
+                return StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
             catch (TaskCanceledException)
             {
-                return false;
+                return StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
         }
 
         public async Task<IActionResult> OnGetAsync()
         {
-            if (!await IsCourseAvailableAsync())
-                return BadRequest("The selected course is unavailable.");
+            var accessError = await ValidateCourseAccessAsync();
+
+            if (accessError != null)
+                return accessError;
 
             try
             {
@@ -90,8 +101,10 @@ namespace GradebookAPI.Pages.Instructor
 
         public async Task<IActionResult> OnPostAsync()
         {
-            if (!await IsCourseAvailableAsync())
-                return BadRequest("The selected course is unavailable.");
+            var accessError = await ValidateCourseAccessAsync();
+
+            if (accessError != null)
+                return accessError;
 
             try
             {

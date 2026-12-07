@@ -18,13 +18,29 @@ public static class Startup
             serviceCollection
                 .AddSingleton<TimeProvider>(TimeProvider.System)
                 .AddScoped<IGradeCalculationService, GradeCalculationService>()
-                .AddScoped<IAssessmentService, AssessmentService>();
+                .AddScoped<IAssessmentService, AssessmentService>()
+                .AddScoped<IGradeService, GradeService>()
+                .AddScoped<ICategoryWeightService, CategoryWeightService>()
+                .AddScoped<IGradeReportService, GradeReportService>()
+                .AddScoped<IGradebookAuthorizationService,
+                    GradebookAuthorizationService>();
 
         // Register the Courses API client.
         serviceCollection.AddHttpClient<ICourseService, CourseService>();
 
-            // Register the SQLite database context.
-            serviceCollection.AddDbContext<GradebookDbContext>(options =>
+        serviceCollection.AddHttpContextAccessor();
+
+        serviceCollection
+            .AddHttpClient<IIdentityService, IdentityService>()
+            .ConfigurePrimaryHttpMessageHandler(() =>
+                new HttpClientHandler
+                {
+                    UseCookies = false,
+                    AllowAutoRedirect = false
+                });
+
+        // Register the SQLite database context.
+        serviceCollection.AddDbContext<GradebookDbContext>(options =>
                 options.UseSqlite(configuration.GetConnectionString("GradebookDatabase")));
 
             return serviceCollection;
