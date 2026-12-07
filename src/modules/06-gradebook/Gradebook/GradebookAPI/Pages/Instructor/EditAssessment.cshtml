@@ -45,9 +45,9 @@
                     class="form-select">
 
                 @foreach (var category in
-                    Enum.GetValues<GradebookAPI.Models.AssessmentCategory>()
-                    .Where(c => c !=
-                        GradebookAPI.Models.AssessmentCategory.Undefined))
+                                Enum.GetValues<GradebookAPI.Models.AssessmentCategory>()
+                                .Where(c => c !=
+                                GradebookAPI.Models.AssessmentCategory.Undefined))
                 {
                 <option value="@((int)category)">
                     @category

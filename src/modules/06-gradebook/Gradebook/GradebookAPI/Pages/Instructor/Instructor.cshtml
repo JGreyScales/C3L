@@ -107,14 +107,14 @@
                         </option>
 
                         @foreach (var category in
-                            Enum.GetValues<GradebookAPI.Models.AssessmentCategory>()
-                            .Where(c => c !=
-                                GradebookAPI.Models.AssessmentCategory.Undefined))
-                        {
+                                                    Enum.GetValues<GradebookAPI.Models.AssessmentCategory>()
+                                                    .Where(c => c !=
+                                                    GradebookAPI.Models.AssessmentCategory.Undefined))
+                            {
                         <option value="@((int)category)">
                             @category
                         </option>
-                        }
+                            }
 
                     </select>
                 </div>
@@ -252,79 +252,79 @@
 
     @if (!string.IsNullOrWhiteSpace(Model.CourseId))
     {
-        <div class="card mt-4 mb-4">
-            <div class="card-header">
-                <h2 class="h5 mb-0">Category Weights</h2>
-            </div>
+    <div class="card mt-4 mb-4">
+        <div class="card-header">
+            <h2 class="h5 mb-0">Category Weights</h2>
+        </div>
 
-            <div class="card-body">
+        <div class="card-body">
 
-                <p class="text-muted">
-                    Configure the contribution of each assessment
-                    category to the overall course grade.
-                    Category weights must total 100%.
-                </p>
+            <p class="text-muted">
+                Configure the contribution of each assessment
+                category to the overall course grade.
+                Category weights must total 100%.
+            </p>
 
-                <form method="post"
-                      asp-page-handler="SaveCategoryWeights">
+            <form method="post"
+                  asp-page-handler="SaveCategoryWeights">
 
-                    <input type="hidden"
-                           name="CourseId"
-                           value="@Model.CourseId" />
+                <input type="hidden"
+                       name="CourseId"
+                       value="@Model.CourseId" />
 
-                    <div class="row">
+                <div class="row">
 
-                        @foreach (var category in Model.Categories)
+                    @foreach (var category in Model.Categories)
                         {
-                        <div class="col-md-4 mb-3">
+                    <div class="col-md-4 mb-3">
 
-                            <label class="form-label">
-                                @category
-                            </label>
+                        <label class="form-label">
+                            @category
+                        </label>
 
-                            <div class="input-group">
+                        <div class="input-group">
 
-                                <input type="number"
-                                       name="weights[@category]"
-                                       value="@Model.GetCategoryWeight(category)"
-                                       class="form-control"
-                                       min="0"
-                                       max="100"
-                                       step="0.01"
-                                       required />
+                            <input type="number"
+                                   name="weights[@category]"
+                                   value="@Model.GetCategoryWeight(category)"
+                                   class="form-control"
+                                   min="0"
+                                   max="100"
+                                   step="0.01"
+                                   required />
 
-                                <span class="input-group-text">
-                                    %
-                                </span>
+                            <span class="input-group-text">
+                                %
+                            </span>
 
-                            </div>
                         </div>
+                    </div>
                         }
 
-                    </div>
+                </div>
 
-                    <p>
-                        <strong>Saved total:</strong>
-                        @(Model.CategoryWeights.Sum(
-                            w => w.WeightPercentage))%
-                    </p>
+                <p>
+                    <strong>Saved total:</strong>
+                    @(Model.CategoryWeights.Sum(
+                                        w => w.WeightPercentage))%
+                </p>
 
-                    @if (!Model.HasValidCategoryWeights)
+                @if (!Model.HasValidCategoryWeights)
                     {
-                    <div class="alert alert-warning">
-                        Configure category weights totaling 100%
-                        to enable overall grade calculations.
-                    </div>
+                <div class="alert alert-warning">
+                    Configure category weights totaling 100%
+                    to enable overall grade calculations.
+                </div>
                     }
 
-                    <button type="submit"
-                            class="btn btn-primary">
-                        Save Category Weights
-                    </button>
+                <button type="submit"
+                        class="btn btn-primary">
+                    Save Category Weights
+                </button>
 
-                </form>
-            </div>
+            </form>
         </div>
+    </div>
     }
 
     <div class="d-flex justify-content-between
@@ -389,13 +389,13 @@
                 else
                 {
                 @foreach (var student in Model.Students)
-                {
+                    {
                 <tr>
                     <td>@student.Name</td>
 
                     @foreach (var assessment in Model.Assessments)
-                    {
-                        var grade = Model.FindGrade(student.Id, assessment.Id);
+                            {
+                                var grade = Model.FindGrade(student.Id, assessment.Id);
 
                     <td>
                         <form method="post"
@@ -434,7 +434,7 @@
                         </form>
 
                         @if (grade != null)
-                            {
+                                    {
                         <form method="post"
                               asp-page-handler="DeleteGrade"
                               class="mt-1"
@@ -453,32 +453,32 @@
                                 Delete
                             </button>
                         </form>
-                            }
+                                    }
                     </td>
-                    }
+                            }
 
                     <td class="fw-bold">
                         @{
-                            var overallGrade = Model.GetOverallGrade(student.Id);
+                                    var overallGrade = Model.GetOverallGrade(student.Id);
                         }
 
                         @(overallGrade.HasValue
-                            ? $"{overallGrade.Value:F2}%"
-                            : "—")
+                                                    ? $"{overallGrade.Value:F2}%"
+                                                    : "—")
                     </td>
 
                     <td class="fw-bold">
                         @{
-                            var finalGrade = Model.GetFinalGrade(student.Id);
+                                    var finalGrade = Model.GetFinalGrade(student.Id);
                         }
 
                         @(finalGrade.HasValue
-                            ? $"{finalGrade.Value:F2}%"
-                            : "Pending")
+                                                    ? $"{finalGrade.Value:F2}%"
+                                                    : "Pending")
                     </td>
                 </tr>
+                                }
                 }
-            }
             </tbody>
         </table>
     </div>
