@@ -73,8 +73,8 @@
 
                 <p class="display-6 fw-bold mb-2">
                     @(Model.OverallGrade.HasValue
-                                ? $"{Model.OverallGrade.Value:F2}%"
-                                : "—")
+                                                ? $"{Model.OverallGrade.Value:F2}%"
+                                                : "—")
                 </p>
 
                 <p class="text-muted mb-0">
@@ -93,8 +93,8 @@
 
                 <p class="display-6 fw-bold mb-2">
                     @(Model.FinalGrade.HasValue
-                                ? $"{Model.FinalGrade.Value:F2}%"
-                                : "Pending")
+                                                ? $"{Model.FinalGrade.Value:F2}%"
+                                                : "Pending")
                 </p>
 
                 <p class="text-muted mb-0">
@@ -145,7 +145,7 @@
                     {
                         var grade = Model.FindGrade(assessment.Id);
                         var percentage =
-                            Model.GetAssessmentPercentage(assessment);
+                        Model.GetAssessmentPercentage(assessment);
 
             <tr>
 
@@ -155,8 +155,8 @@
 
                 <td>
                     @(grade != null
-                                    ? grade.Score.ToString("0.##")
-                                    : "—")
+                                                    ? grade.Score.ToString("0.##")
+                                                    : "—")
                 </td>
 
                 <td>
@@ -165,8 +165,8 @@
 
                 <td>
                     @(percentage.HasValue
-                                    ? $"{percentage.Value:F2}%"
-                                    : "—")
+                                                    ? $"{percentage.Value:F2}%"
+                                                    : "—")
                 </td>
 
                 <td>
@@ -221,7 +221,7 @@
     <tbody>
 
         @foreach (var weight in Model.CategoryWeights
-                        .Where(w => w.WeightPercentage > 0))
+                            .Where(w => w.WeightPercentage > 0))
                     {
         <tr>
             <td>@weight.Category</td>
