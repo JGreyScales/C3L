@@ -17,10 +17,11 @@ public static class Startup
         {
             serviceCollection
                 .AddSingleton<TimeProvider>(TimeProvider.System)
-                .AddScoped<IGradeCalculationService, GradeCalculationService>();
+                .AddScoped<IGradeCalculationService, GradeCalculationService>()
+                .AddScoped<IAssessmentService, AssessmentService>();
 
-            // Register the Courses API client.
-            serviceCollection.AddHttpClient<ICourseService, CourseService>();
+        // Register the Courses API client.
+        serviceCollection.AddHttpClient<ICourseService, CourseService>();
 
             // Register the SQLite database context.
             serviceCollection.AddDbContext<GradebookDbContext>(options =>

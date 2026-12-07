@@ -2,6 +2,7 @@ using GradebookAPI.Controllers;
 using GradebookAPI.Data;
 using GradebookAPI.DataTransferObjects;
 using GradebookAPI.Models;
+using GradebookAPI.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -49,7 +50,7 @@ public class AssessmentsControllerTests
         using (connection)
         using (context)
         {
-            var controller = new AssessmentsController(context);
+            var controller = new AssessmentsController(new AssessmentService(context));
 
             var result = await controller.Create(ValidRequest());
 
@@ -73,7 +74,7 @@ public class AssessmentsControllerTests
         using (connection)
         using (context)
         {
-            var controller = new AssessmentsController(context);
+            var controller = new AssessmentsController(new AssessmentService(context));
             var request = ValidRequest();
             request.CourseId = " ";
 
@@ -91,7 +92,7 @@ public class AssessmentsControllerTests
         using (connection)
         using (context)
         {
-            var controller = new AssessmentsController(context);
+            var controller = new AssessmentsController(new AssessmentService(context));
             var request = ValidRequest();
             request.Category = (AssessmentCategory)999;
 
@@ -121,7 +122,7 @@ public class AssessmentsControllerTests
             context.Assessments.Add(assessment);
             await context.SaveChangesAsync();
 
-            var controller = new AssessmentsController(context);
+            var controller = new AssessmentsController(new AssessmentService(context));
 
             var result = await controller.GetById(assessment.Id);
 
@@ -140,7 +141,7 @@ public class AssessmentsControllerTests
         using (connection)
         using (context)
         {
-            var controller = new AssessmentsController(context);
+            var controller = new AssessmentsController(new AssessmentService(context));
 
             var result = await controller.GetById(Guid.NewGuid());
 
@@ -155,7 +156,7 @@ public class AssessmentsControllerTests
         using (connection)
         using (context)
         {
-            var controller = new AssessmentsController(context);
+            var controller = new AssessmentsController(new AssessmentService(context));
 
             var result = await controller.GetById(Guid.Empty);
 
@@ -201,7 +202,7 @@ public class AssessmentsControllerTests
 
             await context.SaveChangesAsync();
 
-            var controller = new AssessmentsController(context);
+            var controller = new AssessmentsController(new AssessmentService(context));
 
             var result = await controller.GetByCourseId("1");
 
@@ -222,7 +223,7 @@ public class AssessmentsControllerTests
         using (connection)
         using (context)
         {
-            var controller = new AssessmentsController(context);
+            var controller = new AssessmentsController(new AssessmentService(context));
 
             var result = await controller.GetByCourseId("1");
 
@@ -240,7 +241,7 @@ public class AssessmentsControllerTests
         using (connection)
         using (context)
         {
-            var controller = new AssessmentsController(context);
+            var controller = new AssessmentsController(new AssessmentService(context));
 
             var result = await controller.GetByCourseId(" ");
 
@@ -280,7 +281,7 @@ public class AssessmentsControllerTests
                     2026, 12, 15, 23, 59, 0, TimeSpan.Zero)
             };
 
-            var controller = new AssessmentsController(context);
+            var controller = new AssessmentsController(new AssessmentService(context));
 
             var result = await controller.Update(assessment.Id, request);
 
@@ -312,7 +313,7 @@ public class AssessmentsControllerTests
         using (connection)
         using (context)
         {
-            var controller = new AssessmentsController(context);
+            var controller = new AssessmentsController(new AssessmentService(context));
 
             var result = await controller.Update(
                 Guid.NewGuid(),
@@ -333,7 +334,7 @@ public class AssessmentsControllerTests
         using (connection)
         using (context)
         {
-            var controller = new AssessmentsController(context);
+            var controller = new AssessmentsController(new AssessmentService(context));
 
             var result = await controller.Update(
                 Guid.Empty,
@@ -354,7 +355,7 @@ public class AssessmentsControllerTests
         using (connection)
         using (context)
         {
-            var controller = new AssessmentsController(context);
+            var controller = new AssessmentsController(new AssessmentService(context));
 
             var assessment = new Assessment
             {
@@ -408,7 +409,7 @@ public class AssessmentsControllerTests
             context.Assessments.Add(assessment);
             await context.SaveChangesAsync();
 
-            var controller = new AssessmentsController(context);
+            var controller = new AssessmentsController(new AssessmentService(context));
 
             var result = await controller.Delete(assessment.Id);
 
@@ -428,7 +429,7 @@ public class AssessmentsControllerTests
         using (connection)
         using (context)
         {
-            var controller = new AssessmentsController(context);
+            var controller = new AssessmentsController(new AssessmentService(context));
 
             var result = await controller.Delete(Guid.NewGuid());
 
@@ -443,7 +444,7 @@ public class AssessmentsControllerTests
         using (connection)
         using (context)
         {
-            var controller = new AssessmentsController(context);
+            var controller = new AssessmentsController(new AssessmentService(context));
 
             var result = await controller.Delete(Guid.Empty);
 
@@ -481,7 +482,7 @@ public class AssessmentsControllerTests
             context.Grades.Add(grade);
             await context.SaveChangesAsync();
 
-            var controller = new AssessmentsController(context);
+            var controller = new AssessmentsController(new AssessmentService(context));
 
             var result = await controller.Delete(assessment.Id);
 
@@ -497,6 +498,135 @@ public class AssessmentsControllerTests
 
             Assert.NotNull(savedAssessment);
             Assert.NotNull(savedGrade);
+        }
+    }
+
+    [Fact]
+    public async Task Update_MaxScoreBelowExistingGrade_ReturnsBadRequest()
+    {
+        var (connection, context) = CreateTestDatabase();
+
+        using (connection)
+        using (context)
+        {
+            var assessment = new Assessment
+            {
+                Id = Guid.NewGuid(),
+                CourseId = "1",
+                Title = "Assignment 1",
+                Category = AssessmentCategory.Assignment,
+                MaxScore = 100
+            };
+
+            context.Assessments.Add(assessment);
+            await context.SaveChangesAsync();
+
+            var grade = new Grade
+            {
+                Id = Guid.NewGuid(),
+                AssessmentId = assessment.Id,
+                StudentId = "student-1",
+                Score = 85
+            };
+
+            context.Grades.Add(grade);
+            await context.SaveChangesAsync();
+
+            var controller = new AssessmentsController(
+                new AssessmentService(context));
+
+            var request = new UpdateAssessmentRequest
+            {
+                Title = "Updated Assignment",
+                Category = AssessmentCategory.Assignment,
+                MaxScore = 80
+            };
+
+            var result = await controller.Update(
+                assessment.Id, request);
+
+            var badRequest = Assert.IsType<BadRequestObjectResult>(result);
+
+            Assert.Equal(
+                "The maximum score cannot be lower than an existing student grade.",
+                badRequest.Value);
+
+            context.ChangeTracker.Clear();
+
+            var saved = await context.Assessments.FindAsync(
+                assessment.Id);
+
+            Assert.NotNull(saved);
+            Assert.Equal(100m, saved.MaxScore);
+            Assert.Equal("Assignment 1", saved.Title);
+        }
+    }
+
+    [Theory]
+    [InlineData(85)]
+    [InlineData(90)]
+    public async Task Update_MaxScoreNotBelowExistingGrade_UpdatesAndSaves(
+    int newMaxScore)
+    {
+        var (connection, context) = CreateTestDatabase();
+
+        using (connection)
+        using (context)
+        {
+            var assessment = new Assessment
+            {
+                Id = Guid.NewGuid(),
+                CourseId = "1",
+                Title = "Assignment 1",
+                Category = AssessmentCategory.Assignment,
+                MaxScore = 100
+            };
+
+            context.Assessments.Add(assessment);
+            await context.SaveChangesAsync();
+
+            var grade = new Grade
+            {
+                Id = Guid.NewGuid(),
+                AssessmentId = assessment.Id,
+                StudentId = "student-1",
+                Score = 85
+            };
+
+            context.Grades.Add(grade);
+            await context.SaveChangesAsync();
+
+            var controller = new AssessmentsController(
+                new AssessmentService(context));
+
+            var request = new UpdateAssessmentRequest
+            {
+                Title = "Updated Assignment",
+                Category = AssessmentCategory.Assignment,
+                MaxScore = newMaxScore
+            };
+
+            var result = await controller.Update(
+                assessment.Id, request);
+
+            var ok = Assert.IsType<OkObjectResult>(result);
+            var updated = Assert.IsType<Assessment>(ok.Value);
+
+            Assert.Equal((decimal)newMaxScore, updated.MaxScore);
+
+            context.ChangeTracker.Clear();
+
+            var saved = await context.Assessments.FindAsync(
+                assessment.Id);
+
+            Assert.NotNull(saved);
+            Assert.Equal((decimal)newMaxScore, saved.MaxScore);
+
+            var savedGrade = await context.Grades.FindAsync(
+                grade.Id);
+
+            Assert.NotNull(savedGrade);
+            Assert.Equal(85m, savedGrade.Score);
         }
     }
 }

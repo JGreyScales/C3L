@@ -45,10 +45,130 @@
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h2 class="h4">Assessments</h2>
 
-        <button class="btn btn-primary" disabled>
+        <button type="button"
+                class="btn btn-primary"
+                data-bs-toggle="collapse"
+                data-bs-target="#addAssessmentForm"
+                disabled="@(string.IsNullOrWhiteSpace(Model.CourseId))">
             Add Assessment
         </button>
     </div>
+
+    @if (!string.IsNullOrWhiteSpace(Model.CourseId))
+    {
+    <div class="collapse @(ViewData.ModelState.IsValid ? "" : "show")"
+         id="addAssessmentForm">
+
+        <div class="card card-body mb-4">
+
+            <h3 class="h5 mb-3">Create Assessment</h3>
+
+            <form method="post" asp-page-handler="CreateAssessment">
+
+                <input type="hidden"
+                       name="NewAssessment.CourseId"
+                       value="@Model.CourseId" />
+
+                <div asp-validation-summary="All"
+                     class="text-danger">
+                </div>
+
+                <div class="mb-3">
+                    <label asp-for="NewAssessment.Title"
+                           class="form-label">
+                        Assessment Title
+                    </label>
+
+                    <input asp-for="NewAssessment.Title"
+                           class="form-control"
+                           required
+                           maxlength="200" />
+                </div>
+
+                <div class="mb-3">
+                    <label asp-for="NewAssessment.Category"
+                           class="form-label">
+                        Category
+                    </label>
+
+                    <select asp-for="NewAssessment.Category"
+                            class="form-select">
+
+                        <option value="-1">
+                            Select a category...
+                        </option>
+
+                        @foreach (var category in
+                            Enum.GetValues<GradebookAPI.Models.AssessmentCategory>()
+                            .Where(c => c !=
+                                GradebookAPI.Models.AssessmentCategory.Undefined))
+                        {
+                        <option value="@((int)category)">
+                            @category
+                        </option>
+                        }
+
+                    </select>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label asp-for="NewAssessment.MaxScore"
+                               class="form-label">
+                            Maximum Score
+                        </label>
+
+                        <input asp-for="NewAssessment.MaxScore"
+                               type="number"
+                               class="form-control"
+                               min="0.5"
+                               max="100000"
+                               step="0.01"
+                               required />
+                    </div>
+
+                    <div class="col-md-6 mb-3">
+                        <label asp-for="NewAssessment.WeightPercentage"
+                               class="form-label">
+                            Weight (%)
+                        </label>
+
+                        <input asp-for="NewAssessment.WeightPercentage"
+                               type="number"
+                               class="form-control"
+                               min="0"
+                               max="100"
+                               step="0.01"
+                               required />
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label asp-for="NewAssessment.DueDate"
+                           class="form-label">
+                        Due Date (Optional)
+                    </label>
+
+                    <input asp-for="NewAssessment.DueDate"
+                           type="datetime-local"
+                           class="form-control" />
+                </div>
+
+                <button type="submit" class="btn btn-primary">
+                    Create Assessment
+                </button>
+
+                <button type="button"
+                        class="btn btn-secondary"
+                        data-bs-toggle="collapse"
+                        data-bs-target="#addAssessmentForm">
+                    Cancel
+                </button>
+
+            </form>
+        </div>
+    </div>
+    }
 
     <div class="table-responsive">
         <table class="table table-bordered table-hover">
@@ -89,13 +209,31 @@
                     <td>@assessment.MaxScore</td>
                     <td>@(assessment.WeightPercentage)%</td>
                     <td>
-                        <button class="btn btn-sm btn-secondary" disabled>
+                        <a asp-page="/Instructor/EditAssessment"
+                           asp-route-id="@assessment.Id"
+                           asp-route-CourseId="@Model.CourseId"
+                           class="btn btn-sm btn-secondary">
                             Edit
-                        </button>
+                        </a>
 
-                        <button class="btn btn-sm btn-danger" disabled>
-                            Delete
-                        </button>
+                        <form method="post"
+                              asp-page-handler="DeleteAssessment"
+                              class="d-inline"
+                              onsubmit="return confirm('Are you sure you want to delete this assessment?');">
+
+                            <input type="hidden"
+                                   name="assessmentId"
+                                   value="@assessment.Id" />
+
+                            <input type="hidden"
+                                   name="CourseId"
+                                   value="@Model.CourseId" />
+
+                            <button type="submit"
+                                    class="btn btn-sm btn-danger">
+                                Delete
+                            </button>
+                        </form>
                     </td>
                 </tr>
                     }
