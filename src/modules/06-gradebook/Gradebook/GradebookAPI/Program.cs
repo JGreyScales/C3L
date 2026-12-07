@@ -9,6 +9,7 @@ builder.Services.ConfigureServices(builder.Configuration);
 builder.Services.AddControllers()
     .ConfigureControllers();
 builder.Services.AddRazorPages();
+builder.Services.AddHttpClient();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
