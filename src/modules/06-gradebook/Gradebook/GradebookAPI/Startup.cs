@@ -19,6 +19,9 @@ public static class Startup
                 .AddSingleton<TimeProvider>(TimeProvider.System)
                 .AddScoped<IGradeCalculationService, GradeCalculationService>();
 
+            // Register the Courses API client.
+            serviceCollection.AddHttpClient<ICourseService, CourseService>();
+
             // Register the SQLite database context.
             serviceCollection.AddDbContext<GradebookDbContext>(options =>
                 options.UseSqlite(configuration.GetConnectionString("GradebookDatabase")));

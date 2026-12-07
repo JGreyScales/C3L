@@ -17,9 +17,29 @@
             Select Course
         </label>
 
-        <select id="courseSelect" class="form-select">
-            <option value="">Select a course...</option>
-        </select>
+        @if (Model.ErrorMessage != null)
+        {
+        <div class="alert alert-danger">
+            @Model.ErrorMessage
+        </div>
+        }
+
+        <form method="get">
+            <select id="courseSelect"
+                    asp-for="CourseId"
+                    class="form-select"
+                    onchange="this.form.submit()">
+
+                <option value="">Select a course...</option>
+
+                @foreach (var course in Model.Courses)
+                {
+                <option value="@course.Id">
+                    @course.Code - @course.Title
+                </option>
+                }
+            </select>
+        </form>
     </div>
 
     <div class="d-flex justify-content-between align-items-center mb-3">
@@ -41,12 +61,45 @@
                     <th>Actions</th>
                 </tr>
             </thead>
+
             <tbody>
+                @if (string.IsNullOrWhiteSpace(Model.CourseId))
+                {
                 <tr>
                     <td colspan="5" class="text-center text-muted">
                         Select a course to view assessments.
                     </td>
                 </tr>
+                }
+                else if (Model.Assessments.Count == 0)
+                {
+                <tr>
+                    <td colspan="5" class="text-center text-muted">
+                        No assessments found for this course.
+                    </td>
+                </tr>
+                }
+                else
+                {
+                @foreach (var assessment in Model.Assessments)
+                    {
+                <tr>
+                    <td>@assessment.Title</td>
+                    <td>@assessment.Category</td>
+                    <td>@assessment.MaxScore</td>
+                    <td>@(assessment.WeightPercentage)%</td>
+                    <td>
+                        <button class="btn btn-sm btn-secondary" disabled>
+                            Edit
+                        </button>
+
+                        <button class="btn btn-sm btn-danger" disabled>
+                            Delete
+                        </button>
+                    </td>
+                </tr>
+                    }
+                }
             </tbody>
         </table>
     </div>
@@ -61,6 +114,7 @@
                     <th>Overall Grade</th>
                 </tr>
             </thead>
+
             <tbody>
                 <tr>
                     <td colspan="2" class="text-center text-muted">
