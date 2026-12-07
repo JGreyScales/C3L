@@ -66,6 +66,9 @@ function printResetLink({ email, url, token }: ResetLink): void {
 
 export function createAuth(options: AuthOptions) {
   const onResetLink = options.onResetLink ?? printResetLink
+  // Two sign-ups at the same moment can both see "no users yet". The first one to get here keeps
+  // the admin role for itself, so the other one becomes a student. (Starts over on a restart.)
+  let adminGiven = false
 
   return betterAuth({
     appName: 'C3L',
@@ -107,7 +110,9 @@ export function createAuth(options: AuthOptions) {
           async before(user, context) {
             const name = cleanName(user.name)
             const total = context ? await context.context.internalAdapter.countTotalUsers() : 1
-            return { data: { name, role: total === 0 ? 'admin' : 'student', active: true } }
+            const becomesAdmin = total === 0 && !adminGiven
+            if (becomesAdmin) adminGiven = true
+            return { data: { name, role: becomesAdmin ? 'admin' : 'student', active: true } }
           },
         },
         update: {
