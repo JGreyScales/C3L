@@ -1,17 +1,16 @@
-using GradebookAPI.Data;
 using GradebookAPI.DataTransferObjects;
 using GradebookAPI.Models;
+using GradebookAPI.Services;
 using GradebookAPI.Services.Interfaces;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-using Microsoft.EntityFrameworkCore;
 
 namespace GradebookAPI.Pages.Instructor
 {
     public class InstructorModel : PageModel
     {
         private readonly ICourseService _courseService;
-        private readonly GradebookDbContext _context;
+        private readonly IAssessmentService _assessmentService;
 
         public List<CourseDto> Courses { get; private set; } = new();
         public List<Assessment> Assessments { get; private set; } = new();
@@ -20,12 +19,17 @@ namespace GradebookAPI.Pages.Instructor
         [BindProperty(SupportsGet = true)]
         public string? CourseId { get; set; }
 
+        public CreateAssessmentRequest NewAssessment { get; set; } = new()
+        {
+            Category = AssessmentCategory.Undefined
+        };
+
         public InstructorModel(
             ICourseService courseService,
-            GradebookDbContext context)
+            IAssessmentService assessmentService)
         {
             _courseService = courseService;
-            _context = context;
+            _assessmentService = assessmentService;
         }
 
         public async Task OnGetAsync()
@@ -74,11 +78,77 @@ namespace GradebookAPI.Pages.Instructor
             }
 
             // Retrieve assessments belonging to the selected course.
-            Assessments = await _context.Assessments
-                .AsNoTracking()
-                .Where(a => a.CourseId == CourseId)
-                .OrderBy(a => a.Title)
-                .ToListAsync();
+            Assessments = await _assessmentService
+                .GetByCourseIdAsync(CourseId);
+        }
+
+        public async Task<IActionResult> OnPostCreateAssessmentAsync(
+            CreateAssessmentRequest newAssessment)
+        {
+            NewAssessment = newAssessment;
+            CourseId = NewAssessment.CourseId;
+
+            await OnGetAsync();
+
+            if (ErrorMessage != null ||
+                string.IsNullOrWhiteSpace(CourseId))
+            {
+                ModelState.AddModelError(
+                    string.Empty,
+                    "A valid course must be selected.");
+
+                return Page();
+            }
+
+            if (!ModelState.IsValid)
+                return Page();
+
+            try
+            {
+                await _assessmentService.CreateAsync(NewAssessment);
+
+                return RedirectToPage(new { CourseId });
+            }
+            catch (AssessmentException ex)
+            {
+                ModelState.AddModelError(
+                    string.Empty,
+                    ex.Message);
+
+                return Page();
+            }
+        }
+
+        public async Task<IActionResult> OnPostDeleteAssessmentAsync(
+            Guid assessmentId)
+        {
+            await OnGetAsync();
+
+            if (ErrorMessage != null ||
+                string.IsNullOrWhiteSpace(CourseId))
+            {
+                return Page();
+            }
+
+            // Verify that the assessment belongs to the selected course.
+            if (!Assessments.Any(a => a.Id == assessmentId))
+            {
+                ErrorMessage = "Assessment not found in the selected course.";
+                return Page();
+            }
+
+            try
+            {
+                await _assessmentService.DeleteAsync(assessmentId);
+
+                return RedirectToPage(new { CourseId });
+            }
+            catch (AssessmentException ex)
+            {
+                ErrorMessage = ex.Message;
+
+                return Page();
+            }
         }
     }
 }
