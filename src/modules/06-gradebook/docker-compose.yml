@@ -1,5 +1,3 @@
-### YamlMime:ManagedReference
-
 services:
   gradebook-api:
     build:
@@ -11,6 +9,9 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__GradebookDatabase: Data Source=/app/data/gradebook.db
+      ExternalServices__CoursesApiUrl: http://host.docker.internal:3000/02-courses/api/courses
+      ExternalServices__IdentityApiUrl: http://host.docker.internal:3000/01-identity-users/api
+      PathBase: /06-gradebook
     volumes:
       - gradebook-data:/app/data
 

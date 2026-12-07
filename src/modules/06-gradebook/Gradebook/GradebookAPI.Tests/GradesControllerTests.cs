@@ -2,6 +2,7 @@ using GradebookAPI.Controllers;
 using GradebookAPI.Data;
 using GradebookAPI.DataTransferObjects;
 using GradebookAPI.Models;
+using GradebookAPI.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -31,9 +32,12 @@ public class GradesControllerTests
     private static GradesController CreateController(
         GradebookDbContext context)
     {
-        return new GradesController(
-            NullLogger<GradesController>.Instance,
-            context);
+        var gradeService = new GradeService(
+            context,
+            NullLogger<GradeService>.Instance,
+            TimeProvider.System);
+
+        return new GradesController(gradeService);
     }
 
     private static async Task<Assessment> CreateAssessment(

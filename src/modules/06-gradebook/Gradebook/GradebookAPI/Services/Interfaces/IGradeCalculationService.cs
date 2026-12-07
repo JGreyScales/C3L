@@ -12,8 +12,19 @@ namespace GradebookAPI.Services.Interfaces
             IEnumerable<Assessment> assessments,
             IEnumerable<Grade> grades);
 
+        decimal? CalculateWeightedCategoryPercentage(
+            IEnumerable<Assessment> assessments,
+            IEnumerable<Grade> grades);
+
         decimal? CalculateCurrentCoursePercentage(
             IDictionary<AssessmentCategory, decimal?> categoryPercentages,
             IEnumerable<CategoryWeight> categoryWeights);
+
+        decimal? CalculateStudentCoursePercentage(
+            string studentId,
+            IEnumerable<Assessment> assessments,
+            IEnumerable<Grade> grades,
+            IEnumerable<CategoryWeight> categoryWeights,
+            bool finalGrade = false);
     }
 }

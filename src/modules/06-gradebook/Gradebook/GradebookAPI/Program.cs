@@ -14,6 +14,13 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
+var pathBase = builder.Configuration["PathBase"];
+
+if (!string.IsNullOrWhiteSpace(pathBase))
+{
+    app.UsePathBase(pathBase);
+}
+
 // Apply pending database migrations when the application starts.
 using (var scope = app.Services.CreateScope())
 {
