@@ -34,7 +34,7 @@ function pdfDisposition(filename: string, disposition: 'inline' | 'attachment'):
   return `${disposition}; filename="material.pdf"; filename*=UTF-8''${encoded}`
 }
 
-/** PDF actions are mounted only in isolated tests until an approved reader is available. */
+/** Shared by the isolated PDF demos and contract tests. */
 function createStudentPdfAction(dependencies: StudentPdfDependencies, action: 'view' | 'download') {
   return new Elysia().get(
     `/api/courses/:courseId/student/modules/:moduleId/materials/:materialId/${action}`,

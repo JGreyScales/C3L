@@ -106,16 +106,22 @@ export function createMaterialUploadRoutes(
         return { error: validationError }
       }
 
-      if (options.pdfOnly && file.type.toLowerCase() !== 'application/pdf') {
+      const isPdf = file.type.toLowerCase() === 'application/pdf'
+      if (options.pdfOnly && !isPdf) {
         set.status = 400
         return { error: 'Only PDF uploads are supported here' }
       }
 
+      if (options.pdfBlobStorage && !isPdf) {
+        const prefix = await new Response(file.slice(0, 1024)).text()
+        if (/\.pdf$/i.test(file.name) || prefix.includes('%PDF-')) {
+          set.status = 400
+          return { error: 'PDF uploads require the application/pdf media type' }
+        }
+      }
+
       // Protected PDF storage never falls back to physical files.
-      if (
-        (options.pdfBlobStorage === true || options.pdfOnly === true) &&
-        file.type.toLowerCase() === 'application/pdf'
-      ) {
+      if ((options.pdfBlobStorage || options.pdfOnly) && isPdf) {
         if (!isPdfStorageTrusted(database)) {
           set.status = 503
           return { error: 'Trusted PDF storage unavailable' }

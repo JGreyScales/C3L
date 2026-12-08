@@ -6,7 +6,7 @@ const base = moduleBase(import.meta.dir)
 
 function studentPage(courseId: string, showResources: boolean, localIntegration: boolean, showPdfActions: boolean): string {
   const localNotice = 'Local development. Sign in through Identity as an assigned student and enter the Module 2 course ID.'
-  const downloadNotice = showResources && showPdfActions ? '' : ' File downloads are unavailable.'
+  const downloadNotice = showResources && showPdfActions ? ' PDF demo content is lost when the server stops.' : ' File downloads are unavailable.'
   return `<!doctype html>
 <html lang="en">
 <head>
