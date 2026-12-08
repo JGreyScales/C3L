@@ -4,7 +4,9 @@ import { escapeHtml } from '../../core/pages'
 
 const base = moduleBase(import.meta.dir)
 
-function studentPage(courseId: string, showResources: boolean, localIntegration: boolean): string {
+function studentPage(courseId: string, showResources: boolean, localIntegration: boolean, showPdfActions: boolean): string {
+  const localNotice = 'Local development. Sign in through Identity as an assigned student and enter the Module 2 course ID.'
+  const downloadNotice = showResources && showPdfActions ? '' : ' File downloads are unavailable.'
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -53,7 +55,7 @@ function studentPage(courseId: string, showResources: boolean, localIntegration:
       <h1>Student Learning</h1>
       <p>${showResources ? 'Browse your course modules, learning units, and materials.' : 'Enter a course ID to request the learning modules available to you.'}</p>
     </header>
-    <p class="notice">${localIntegration ? 'Local development. Sign in through Identity as an assigned student and enter the Module 2 course ID. File downloads are unavailable.' : 'Protected student access is still in development. Learning units and file downloads are unavailable here.'}</p>
+    <p class="notice">${localIntegration ? `${localNotice}${downloadNotice}` : 'Protected student access is still in development. Learning units and file downloads are unavailable here.'}</p>
     <section class="panel" aria-labelledby="course-heading">
       <h2 id="course-heading">Select a course</h2>
       <form id="course-form" method="get" action="${base}/learn">
@@ -77,6 +79,7 @@ function studentPage(courseId: string, showResources: boolean, localIntegration:
     const status = document.getElementById('learning-status');
     const list = document.getElementById('modules');
     const showResources = ${showResources};
+    const showPdfActions = ${showPdfActions};
     const prompt = showResources ? 'Select Refresh Content to load the latest course materials.' : 'Enter a course ID and select Load Content.';
     const requestError = 'Could not load course content. Please try again.';
     const errors = {
@@ -148,7 +151,7 @@ function studentPage(courseId: string, showResources: boolean, localIntegration:
     const moduleWeek = (module) => Number.isSafeInteger(module.week) && module.week > 0 ? module.week : Infinity;
     const moduleTopic = (module) => typeof module.topic === 'string' ? module.topic.trim() : '';
 
-    function renderModule(module, resources) {
+    function renderModule(module, resources, moduleUrl) {
       const item = document.createElement('li');
       item.append(textElement('h3', module.title));
       if (typeof module.description === 'string' && module.description) {
@@ -164,10 +167,29 @@ function studentPage(courseId: string, showResources: boolean, localIntegration:
         sections.append(resourceSection('Learning Units', resources.units, 'No learning units yet.',
           (unit) => resourceRow(unit.title, typeof unit.description === 'string' ? unit.description : '')));
         sections.append(resourceSection('Learning Materials', resources.materials, 'No learning materials available.',
-          (material) => resourceRow(material.filename, [
-            typeof material.mimeType === 'string' ? material.mimeType : '',
-            Number.isSafeInteger(material.size) && material.size >= 0 ? material.size.toLocaleString() + ' bytes' : '',
-          ].filter(Boolean).join(' · '))));
+          (material) => {
+            const row = resourceRow(material.filename, [
+              typeof material.mimeType === 'string' ? material.mimeType : '',
+              Number.isSafeInteger(material.size) && material.size >= 0 ? material.size.toLocaleString() + ' bytes' : '',
+            ].filter(Boolean).join(' · '));
+            if (showPdfActions && material.mimeType === 'application/pdf' &&
+                typeof material.id === 'string' && material.id.trim() &&
+                material.id !== '.' && material.id !== '..') {
+              const materialUrl = moduleUrl + '/materials/' + encodeURIComponent(material.id);
+              const actions = document.createElement('p');
+              const view = textElement('a', 'View PDF');
+              view.setAttribute('href', materialUrl + '/view');
+              view.setAttribute('target', '_blank');
+              view.setAttribute('rel', 'noopener');
+              const download = textElement('a', 'Download PDF');
+              download.setAttribute('href', materialUrl + '/download');
+              actions.append(view);
+              actions.append(textElement('span', ' · '));
+              actions.append(download);
+              row.append(actions);
+            }
+            return row;
+          }));
         item.append(sections);
       }
       list.append(item);
@@ -201,7 +223,7 @@ function studentPage(courseId: string, showResources: boolean, localIntegration:
           // Commit one complete view only after every protected request succeeds.
           const resources = await Promise.all(modules.map((module) => getResources(url, courseId, module)));
           if (currentRequest !== requestNumber) return;
-          modules.forEach((module, index) => renderModule(module, resources[index]));
+          modules.forEach((module, index) => renderModule(module, resources[index], url + '/' + encodeURIComponent(module.id)));
         } else {
           for (const module of modules) renderModule(module);
         }
@@ -242,10 +264,10 @@ function studentPage(courseId: string, showResources: boolean, localIntegration:
 </html>`
 }
 
-export function createStudentUiRoutes({ showResources = false, localIntegration = false } = {}) {
+export function createStudentUiRoutes({ showResources = false, localIntegration = false, showPdfActions = false } = {}) {
   return new Elysia().get('/learn', ({ query, set }) => {
     set.headers['content-type'] = 'text/html; charset=utf-8'
-    return studentPage(typeof query.courseId === 'string' ? query.courseId : '', showResources, localIntegration)
+    return studentPage(typeof query.courseId === 'string' ? query.courseId : '', showResources, localIntegration, showPdfActions)
   })
 }
 

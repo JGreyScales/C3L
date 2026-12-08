@@ -13,6 +13,10 @@ import { dirname, join } from 'node:path'
 import type { LearningModule } from './module.model'
 import type { LearningUnit } from './unit.model'
 import type { LearningMaterial } from './material.model'
+import {
+  MAX_MATERIAL_SIZE,
+  validatePdfBytes,
+} from './material.validation'
 
 const defaultDatabasePath = join(
   import.meta.dir,
@@ -111,6 +115,21 @@ export function createContentTables(database: Database): void {
     CREATE INDEX IF NOT EXISTS
       idx_learning_materials_course_module
     ON learning_materials (course_id, module_id)
+  `)
+
+  // Store verified PDF bytes separately from material metadata.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS learning_material_contents (
+      material_id TEXT PRIMARY KEY NOT NULL,
+      content BLOB NOT NULL
+        CHECK (
+          typeof(content) = 'blob'
+          AND length(content) BETWEEN 1 AND 20971520
+        ),
+
+      FOREIGN KEY (material_id)
+        REFERENCES learning_materials (id)
+    )
   `)
 }
 
@@ -418,4 +437,109 @@ export function getMaterialsFromDatabase(
     mimeType: row.mime_type,
     uploadedAt: row.uploaded_at,
   }))
+}
+
+/**
+ * Save PDF metadata and binary content atomically.
+ *
+ * Callers must establish authorization and a trusted
+ * database storage boundary before using this function.
+ */
+export function savePdfMaterialToDatabase(
+  database: Database,
+  material: LearningMaterial,
+  bytes: Uint8Array,
+): void {
+  const validationError = validatePdfBytes(bytes)
+
+  if (validationError) {
+    throw new Error(validationError)
+  }
+
+  if (material.mimeType.toLowerCase() !== 'application/pdf') {
+    throw new Error('Material must be a PDF')
+  }
+
+  if (material.size !== bytes.byteLength) {
+    throw new Error('PDF size does not match material metadata')
+  }
+
+  const persist = database.transaction(() => {
+    saveMaterialToDatabase(database, material)
+
+    database
+      .query(`
+        INSERT INTO learning_material_contents (
+          material_id,
+          content
+        )
+        VALUES (?, ?)
+      `)
+      .run(material.id, bytes)
+  })
+
+  persist()
+}
+
+/**
+ * Retrieve bounded PDF bytes for an exact material owner.
+ *
+ * API authorization and trusted database storage must
+ * be established by the caller before retrieval.
+ *
+ * Legacy file-backed materials return null.
+ */
+export function getPdfMaterialFromDatabase(
+  database: Database,
+  courseId: string,
+  moduleId: string,
+  materialId: string,
+): Uint8Array | null {
+  if (
+    typeof courseId !== 'string' || !courseId.trim() ||
+    typeof moduleId !== 'string' || !moduleId.trim() ||
+    typeof materialId !== 'string' || !materialId.trim()
+  ) {
+    return null
+  }
+
+  const row = database
+    .query(`
+      SELECT c.content, m.size
+      FROM learning_material_contents AS c
+      INNER JOIN learning_materials AS m
+        ON c.material_id = m.id
+      INNER JOIN learning_modules AS lm
+        ON lm.id = m.module_id
+        AND lm.course_id = m.course_id
+      WHERE m.course_id = ?
+        AND m.module_id = ?
+        AND m.id = ?
+        AND lower(m.mime_type) = 'application/pdf'
+        AND typeof(c.content) = 'blob'
+        AND length(c.content) BETWEEN 1 AND ?
+        AND length(c.content) = m.size
+    `)
+    .get(
+      courseId,
+      moduleId,
+      materialId,
+      MAX_MATERIAL_SIZE,
+    ) as {
+      content: Uint8Array
+      size: number
+    } | null
+
+  if (!row) {
+    return null
+  }
+
+  if (
+    validatePdfBytes(row.content) ||
+    row.content.byteLength !== row.size
+  ) {
+    return null
+  }
+
+  return row.content
 }
