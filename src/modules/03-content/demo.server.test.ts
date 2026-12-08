@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises'
+import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from '../../app'
@@ -59,14 +60,53 @@ async function withTestData(run: (directory: string) => Promise<void>) {
   }
 }
 
+// An unassigned loopback address can drop SYNs instead of refusing them immediately.
+function acceptsTcpConnection(host: string, port: number): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const socket = createConnection({ host, port })
+    function finish(connected: boolean) {
+      socket.destroy()
+      resolve(connected)
+    }
+
+    socket.once('connect', () => finish(true))
+    socket.once('error', (error: NodeJS.ErrnoException) => {
+      if (['ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'EADDRNOTAVAIL', 'ETIMEDOUT'].includes(error.code ?? '')) {
+        finish(false)
+      } else {
+        socket.destroy()
+        reject(error)
+      }
+    })
+    socket.setTimeout(750, () => finish(false))
+  })
+}
+
+async function withDeadline<T>(
+  operation: Promise<T>,
+  milliseconds: number,
+  timeoutMessage: () => string,
+): Promise<T> {
+  const deadline = Promise.withResolvers<never>()
+  const timer = setTimeout(() => deadline.reject(new Error(timeoutMessage())), milliseconds)
+  try {
+    return await Promise.race([operation, deadline.promise])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function withDemoProcess<T>(directory: string, run: (url: URL) => Promise<T>): Promise<T> {
   const ready = Promise.withResolvers<URL>()
+  let phase = 'starting'
   const script = `
     import { startContentDemo } from './demo.server.ts'
     const demo = startContentDemo(0, ${JSON.stringify(directory)})
     process.send(demo.url.href)
     await Bun.stdin.text()
+    process.send('stdin EOF')
     await demo.stop()
+    process.send('server stopped and SQLite closed')
     process.disconnect()
   `
   const processHandle = Bun.spawn([process.execPath, '--no-env-file', '-e', script], {
@@ -75,21 +115,58 @@ async function withDemoProcess<T>(directory: string, run: (url: URL) => Promise<
     stdin: 'pipe',
     stderr: 'inherit',
     ipc(message) {
-      ready.resolve(new URL(String(message)))
+      if (typeof message === 'string' && message.startsWith('http://')) {
+        phase = 'serving HTTP'
+        ready.resolve(new URL(message))
+      } else {
+        phase = String(message)
+      }
     },
     onExit(_child, code) {
       ready.reject(new Error(`Demo process exited before it was ready (code ${code}).`))
     },
   })
-  let result: T
-  try {
-    result = await run(await ready.promise)
-  } finally {
-    processHandle.stdin.end()
-    await processHandle.exited
+  const workflow = await withDeadline(ready.promise, 2000, () =>
+    `Demo process did not become ready (last phase: ${phase}).`,
+  )
+    .then(run)
+    .then(
+      (value) => ({ ok: true as const, value }),
+      (error: unknown) => ({ ok: false as const, error }),
+    )
+
+  async function stop() {
+    try {
+      if (processHandle.exitCode === null && processHandle.signalCode === null) {
+        processHandle.stdin.end()
+      }
+      await withDeadline(processHandle.exited, 1000, () =>
+        `Demo process shutdown timed out (last phase: ${phase}).`,
+      )
+      const { exitCode, signalCode } = processHandle
+      if (exitCode !== 0 || signalCode !== null) {
+        throw new Error(
+          `Demo process failed to exit cleanly after ${phase} (code ${exitCode}, signal ${signalCode}).`,
+        )
+      }
+    } catch (error) {
+      if (processHandle.exitCode === null && processHandle.signalCode === null) {
+        processHandle.kill('SIGKILL')
+      }
+      await processHandle.exited
+      throw error
+    }
   }
-  expect(processHandle.exitCode).toBe(0)
-  return result
+
+  try {
+    await stop()
+  } catch (cleanupError) {
+    if (workflow.ok) throw cleanupError
+    console.error('Demo process cleanup also failed:', cleanupError)
+  }
+
+  if (!workflow.ok) throw workflow.error
+  return workflow.value
 }
 
 test.each([
@@ -207,9 +284,8 @@ test('loopback HTTP demo supports the instructor-to-student workflow in isolated
         expect((await requestPage(`${base}${path}?courseId=OTHER-101`)).status).toBe(403)
       }
 
-      const otherLocalAddress = new URL(url)
-      otherLocalAddress.hostname = '127.0.0.2'
-      await expect(fetch(otherLocalAddress, { proxy: '' })).rejects.toThrow()
+      // A TCP handshake would indicate a listener even if its HTTP Host guard rejected us.
+      expect(await acceptsTcpConnection('127.0.0.2', Number(url.port))).toBe(false)
 
       const course = coursePath(courseId)
       const modules = `${course}/modules`
