@@ -15,10 +15,9 @@ import { getLearningPdfBytes } from './material.service'
 import { isPdfStorageTrusted } from './material.pdf.trust'
 import { MAX_MATERIAL_SIZE } from './material.validation'
 
-const pdfBytes = new Uint8Array([
-  37, 80, 68, 70, 45, 49, 46, 52,
-  10, 0, 128, 255,
-])
+import { testPdf } from './material.pdf.test-fixture'
+
+const pdfBytes = new TextEncoder().encode(testPdf())
 
 async function createFixture(persistent = false) {
   const directory = await mkdtemp(
@@ -322,7 +321,9 @@ describe('Guarded PDF BLOB upload integration', () => {
 
   test.each([
     ['application/msword', 'lecture.doc'],
+    ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'lecture.docx'],
     ['video/mp4', 'lecture.mp4'],
+    ['video/webm', 'lecture.webm'],
   ])('preserves legacy uploads for %s', async (mimeType, filename) => {
     const fixture = await createFixture()
 

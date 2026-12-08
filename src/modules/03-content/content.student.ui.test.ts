@@ -47,9 +47,9 @@ class TestElement {
   }
 }
 
-async function startPage(fetch: (url: string, options: RequestInit) => Promise<Response>, showResources = false) {
+async function startPage(fetch: (url: string, options: RequestInit) => Promise<Response>, showResources = false, showPdfActions = false) {
   const response = showResources
-    ? await createStudentUiRoutes({ showResources }).handle(new Request('http://localhost/learn'))
+    ? await createStudentUiRoutes({ showResources, showPdfActions }).handle(new Request('http://localhost/learn'))
     : await page()
   const html = await response.text()
   const script = html.split('<script>')[1]?.split('</script>')[0] ?? ''
@@ -250,4 +250,38 @@ test('demo revalidates protected content when restored by browser history', asyn
   await Bun.sleep(0)
   expect(status.textContent).toContain('Sign-in required.')
   expect(list.children).toHaveLength(0)
+})
+
+test.each([false, true])('PDF actions are gated by the workspace option (%s)', async (enabled) => {
+  const pdf = { ...material, id: 'material/one?x=1' }
+  const requests: string[] = []
+  const { form, list, status } = await startPage(async (url) => {
+    requests.push(url)
+    if (url === studentApi) return Response.json({ modules: [visibleModule] })
+    if (url.endsWith('/units')) return Response.json({ units: [unit] })
+    return Response.json({ materials: [
+      pdf,
+      { ...material, id: 'clip', filename: 'clip.mp4', mimeType: 'video/mp4' },
+      { ...material, id: '..', filename: 'invalid ID.pdf' },
+    ] })
+  }, true, enabled)
+  form.fire('submit')
+  await Bun.sleep(0)
+  expect(status.dataset.state).toBe('success')
+  expect(requests).toEqual([studentApi, `${studentApi}/module%2Fone/units`, `${studentApi}/module%2Fone/materials`])
+  expect(textIn(list)).toContain(pdf.filename)
+  expect(textIn(list)).toContain('application/pdf')
+  expect(textIn(list)).not.toMatch(/internal-file|example.invalid/)
+  function links(node: TestElement): TestElement[] {
+    return [...(node.attributes.has('href') ? [node] : []), ...node.children.flatMap(links)]
+  }
+  const actions = links(list)
+  expect(actions.map((link) => link.textContent)).toEqual(enabled ? ['View PDF', 'Download PDF'] : [])
+  if (enabled) {
+    const path = `${studentApi}/module%2Fone/materials/material%2Fone%3Fx%3D1`
+    expect(actions[0].attributes.get('href')).toBe(`${path}/view`)
+    expect(actions[0].attributes.get('target')).toBe('_blank')
+    expect(actions[0].attributes.get('rel')).toBe('noopener')
+    expect(actions[1].attributes.get('href')).toBe(`${path}/download`)
+  }
 })

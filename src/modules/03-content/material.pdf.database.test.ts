@@ -21,10 +21,9 @@ import {
   validatePdfBytes,
 } from './material.validation'
 
-const pdfBytes = new Uint8Array([
-  37, 80, 68, 70, 45, 49, 46, 52,
-  10, 0, 128, 255,
-])
+import { testPdf } from './material.pdf.test-fixture'
+
+const pdfBytes = new TextEncoder().encode(testPdf())
 
 function createTestDatabase(path = ':memory:'): Database {
   const database = openContentDatabase(path)
@@ -64,7 +63,7 @@ function createMaterial(
 }
 
 describe('PDF binary validation', () => {
-  test('accepts bounded bytes with a PDF signature', () => {
+  test('accepts a bounded, structurally valid PDF', () => {
     expect(validatePdfBytes(pdfBytes)).toBeNull()
   })
 
@@ -76,6 +75,14 @@ describe('PDF binary validation', () => {
     expect(
       validatePdfBytes(new TextEncoder().encode('Not a PDF')),
     ).not.toBeNull()
+  })
+
+  test.each([
+    '%PDF-1.4\n',
+    testPdf().replace('%%EOF', ''),
+    testPdf().replace(/startxref\n[0-9]+/, 'startxref\n9999999'),
+  ])('rejects structurally incomplete PDF content', (text) => {
+    expect(validatePdfBytes(new TextEncoder().encode(text))).toBe('Invalid PDF file structure')
   })
 
   test('rejects oversized content', () => {
@@ -322,4 +329,26 @@ describe('SQLite PDF binary persistence', () => {
       })
     }
   })
+})
+
+test('SQL excludes an oversized BLOB even if a stored row bypassed its size constraint', () => {
+  const database = createTestDatabase()
+  try {
+    seedModule(database)
+    const material = createMaterial({ size: MAX_MATERIAL_SIZE + 1 })
+    saveMaterialToDatabase(database, material)
+    const insert = database.query(
+      'INSERT INTO learning_material_contents (material_id, content) VALUES (?, zeroblob(?))',
+    )
+    expect(() => insert.run(material.id, material.size)).toThrow()
+    database.exec('PRAGMA ignore_check_constraints = ON')
+    insert.run(material.id, material.size)
+    database.exec('PRAGMA ignore_check_constraints = OFF')
+    expect(database.query('SELECT length(content) AS size FROM learning_material_contents').get())
+      .toEqual({ size: material.size })
+    expect(getPdfMaterialFromDatabase(database, material.courseId, material.moduleId, material.id))
+      .toBeNull()
+  } finally {
+    database.close()
+  }
 })

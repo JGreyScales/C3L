@@ -1,4 +1,3 @@
-
 /**
  * Module 3: Content Management
  * Requirement: M03-FR-003
@@ -42,32 +41,47 @@ export function validateLearningMaterial(file: File): string | null {
   return null
 }
 
+const decoder = new TextDecoder()
+
 /**
- * Check PDF binary size and file signature.
- *
- * This is a basic format check, not a complete PDF parser
- * or malware scanner.
+ * Check PDF size, header and cross-reference markers.
+ * This is a basic format check, not a complete parser or malware scanner.
  */
-export function validatePdfBytes(
-  bytes: Uint8Array,
-): string | null {
+export function validatePdfBytes(bytes: Uint8Array): string | null {
   if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0) {
     return 'PDF content cannot be empty'
   }
-
   if (bytes.byteLength > MAX_MATERIAL_SIZE) {
     return 'PDF content is too large'
   }
 
-  // Require the standard PDF header: %PDF-
-  const signature = [0x25, 0x50, 0x44, 0x46, 0x2d]
-
-  if (
-    bytes.byteLength < signature.length ||
-    !signature.every((value, index) => bytes[index] === value)
-  ) {
+  const header = decoder.decode(bytes.subarray(0, 12))
+  if (!/^%PDF-(?:1\.[0-7]|2\.0)[\r\n]/.test(header)) {
     return 'Invalid PDF file signature'
   }
 
-  return null
+  const trailer = decoder.decode(bytes.subarray(-1024))
+  const match = /(?:^|[\r\n])startxref[\t \r\n]+([0-9]+)[\t \r\n]+%%EOF[\t \r\n]*$/.exec(trailer)
+  if (!match) return 'Invalid PDF file structure'
+
+  const offset = Number(match[1])
+  if (!Number.isSafeInteger(offset) || offset < 9 || offset >= bytes.byteLength) {
+    return 'Invalid PDF file structure'
+  }
+
+  const crossReference = decoder.decode(bytes.subarray(offset, offset + 4096))
+  if (/^xref[\t \r\n]+[0-9]+[\t ]+[0-9]+[\t \r\n]/.test(crossReference)) return null
+
+  // PDF cross-reference streams are indirect objects with an XRef dictionary.
+  const stream = /\bstream[\r\n]/.exec(crossReference)
+  const dictionary = crossReference.slice(0, stream?.index)
+  if (
+    stream &&
+    /^[0-9]+[\t ]+[0-9]+[\t ]+obj[\t \r\n]+<</.test(dictionary) &&
+    /\/Type[\t \r\n]*\/XRef\b/.test(dictionary) &&
+    dictionary.trimEnd().endsWith('>>')
+  ) {
+    return null
+  }
+  return 'Invalid PDF file structure'
 }
