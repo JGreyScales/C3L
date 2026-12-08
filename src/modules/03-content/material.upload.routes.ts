@@ -5,14 +5,24 @@ import type { Database } from 'bun:sqlite'
 import { getContentDatabase } from './module.service'
 import { getModulesFromDatabase } from './content.database'
 import { saveLearningMaterial } from './material.storage'
-import { validateLearningMaterial } from './material.validation'
-import { saveLearningMaterialMetadata } from './material.service'
+import {
+  validateLearningMaterial,
+  validatePdfBytes,
+} from './material.validation'
+import { isPdfStorageTrusted } from './material.pdf.trust'
+import {
+  saveLearningMaterialMetadata,
+  saveLearningPdfMaterial,
+} from './material.service'
 import type { LearningMaterial } from './material.model'
 import type { ModuleAccessAuthorizer } from './module.access.routes'
 
 export interface MaterialUploadRouteOptions {
   authorizeInstructor?: ModuleAccessAuthorizer
   hideStorageFilename?: boolean
+
+  /** Explicit server-side opt-in for guarded PDF BLOB storage. */
+  pdfBlobStorage?: boolean
 
   /** Trusted server configuration, never taken from request data. */
   uploadDirectory?: string
@@ -91,6 +101,57 @@ export function createMaterialUploadRoutes(
       if (validationError) {
         set.status = 400
         return { error: validationError }
+      }
+
+      // Protected PDF storage never falls back to physical files.
+      if (
+        options.pdfBlobStorage === true &&
+        file.type.toLowerCase() === 'application/pdf'
+      ) {
+        if (!isPdfStorageTrusted(database)) {
+          set.status = 503
+          return { error: 'Trusted PDF storage unavailable' }
+        }
+
+        try {
+          const bytes = new Uint8Array(await file.arrayBuffer())
+          const pdfError = validatePdfBytes(bytes)
+
+          if (pdfError) {
+            set.status = 400
+            return { error: pdfError }
+          }
+
+          const material: LearningMaterial = {
+            id: crypto.randomUUID(),
+            courseId,
+            moduleId,
+            filename: file.name,
+            storedFilename: crypto.randomUUID(),
+            size: file.size,
+            mimeType: 'application/pdf',
+            uploadedAt: new Date().toISOString(),
+          }
+
+          const persistedMaterial = saveLearningPdfMaterial(
+            material,
+            bytes,
+            database,
+          )
+
+          set.status = 201
+
+          if (options.hideStorageFilename) {
+            const { storedFilename, ...materialMetadata } =
+              persistedMaterial
+            return { material: materialMetadata }
+          }
+
+          return { material: persistedMaterial }
+        } catch {
+          set.status = 500
+          return { error: 'Unable to save uploaded file' }
+        }
       }
 
       // Track the saved file for cleanup.

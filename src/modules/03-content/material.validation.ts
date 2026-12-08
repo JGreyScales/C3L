@@ -41,3 +41,33 @@ export function validateLearningMaterial(file: File): string | null {
   // No validation errors were found.
   return null
 }
+
+/**
+ * Check PDF binary size and file signature.
+ *
+ * This is a basic format check, not a complete PDF parser
+ * or malware scanner.
+ */
+export function validatePdfBytes(
+  bytes: Uint8Array,
+): string | null {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0) {
+    return 'PDF content cannot be empty'
+  }
+
+  if (bytes.byteLength > MAX_MATERIAL_SIZE) {
+    return 'PDF content is too large'
+  }
+
+  // Require the standard PDF header: %PDF-
+  const signature = [0x25, 0x50, 0x44, 0x46, 0x2d]
+
+  if (
+    bytes.byteLength < signature.length ||
+    !signature.every((value, index) => bytes[index] === value)
+  ) {
+    return 'Invalid PDF file signature'
+  }
+
+  return null
+}
