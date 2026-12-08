@@ -1,57 +1,85 @@
-﻿import type { MainApp } from '../../app'
+import type { MainApp } from '../../app'
+import { getRegisteredModules } from '../../core/registry'
+import {
+  assertLocalContentOptIn,
+  localContentOrigin,
+  withLocalContentBootstrap,
+} from './content.local-bootstrap'
 
 const hostname = '127.0.0.1'
 const port = 3000
-const browserOrigin = new URL('http://localhost:3000')
+const browserOrigin = new URL(localContentOrigin)
 
-if (process.env.NODE_ENV === 'production' || process.env.C3L_CONTENT_LOCAL_C3L !== '1') {
-  console.error('[C3L local] Development only. Set C3L_CONTENT_LOCAL_C3L=1 to opt in.')
-  process.exit(1)
-}
-
-let app: MainApp | undefined
-
-function fetchLocal(request: Request): Response | Promise<Response> {
-  const host = request.headers.get('host')
+function isAllowedRequest(request: Request) {
   const origin = request.headers.get('origin')
   const fetchSite = request.headers.get('sec-fetch-site')
+  const readOnly = request.method === 'GET' || request.method === 'HEAD'
 
-  // Address-bar navigation uses "none". Older browsers and local tools may omit
-  // Fetch Metadata or Origin. Any Origin that is sent must match exactly.
-  if (
-    host !== browserOrigin.host ||
-    (origin !== null && origin !== browserOrigin.origin) ||
-    (fetchSite !== null && fetchSite !== 'same-origin' && fetchSite !== 'none')
-  ) {
-    return new Response('Forbidden', { status: 403 })
-  }
-
-  return app ? app.fetch(request) : new Response('C3L is starting', { status: 503 })
+  return (
+    request.headers.get('host') === browserOrigin.host &&
+    (origin === browserOrigin.origin || (readOnly && origin === null)) &&
+    (fetchSite === null || fetchSite === 'same-origin' || (readOnly && fetchSite === 'none'))
+  )
 }
 
-function listen() {
+async function start() {
   try {
-    return Bun.serve({ hostname, port, reusePort: false, fetch: fetchLocal })
+    assertLocalContentOptIn()
+  } catch (error) {
+    console.error('[C3L local]', (error as Error).message)
+    process.exit(1)
+  }
+
+  // Reserve the port before loading modules that open development databases.
+  let app: MainApp | undefined
+  let server: ReturnType<typeof Bun.serve>
+  try {
+    server = Bun.serve({
+      hostname,
+      port,
+      reusePort: false,
+      fetch(request) {
+        if (!isAllowedRequest(request)) return new Response('Forbidden', { status: 403 })
+        return app ? app.fetch(request) : new Response('C3L is starting', { status: 503 })
+      },
+    })
   } catch {
     console.error(
       '[C3L local] Could not bind 127.0.0.1:3000. Check whether another process is using port 3000.',
     )
     process.exit(1)
   }
+
+  try {
+    // Module 1 derives its Better Auth base URL from PORT.
+    process.env.PORT = String(port)
+    app = await withLocalContentBootstrap(
+      async (input, init) => {
+        // Dispatch identity and course lookups through the same app without an HTTP round trip.
+        if (!app) throw new Error('C3L is starting.')
+        const request =
+          input instanceof Request ? new Request(input, init) : new Request(String(input), init)
+        return app.fetch(request)
+      },
+      async () => {
+        const { createApp } = await import('../../app')
+        const mainApp = await createApp()
+        const paths = new Set(getRegisteredModules(mainApp.router).map(({ path }) => path))
+        if (
+          !['/01-identity-users', '/02-courses', '/03-content'].every((path) => paths.has(path))
+        ) {
+          throw new Error('One or more required modules failed to load.')
+        }
+        return mainApp
+      },
+    )
+  } catch (error) {
+    server.stop(true)
+    console.error('[C3L local] Could not initialize C3L.', (error as Error).message)
+    process.exit(1)
+  }
+
+  console.log(`[C3L local] Open ${browserOrigin.origin} in your browser.`)
 }
 
-// Reserve the port before loading modules that open development databases.
-const server = listen()
-
-try {
-  // Module 1 derives its Better Auth base URL from PORT.
-  process.env.PORT = String(port)
-  const { createApp } = await import('../../app')
-  app = await createApp()
-} catch {
-  server.stop(true)
-  console.error('[C3L local] Could not initialize the C3L application.')
-  process.exit(1)
-}
-
-console.log(`[C3L local] Open ${browserOrigin.origin} in your browser.`)
+if (import.meta.main) await start()

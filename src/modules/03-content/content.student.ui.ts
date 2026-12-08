@@ -4,7 +4,7 @@ import { escapeHtml } from '../../core/pages'
 
 const base = moduleBase(import.meta.dir)
 
-function studentPage(courseId: string, showResources: boolean): string {
+function studentPage(courseId: string, showResources: boolean, localIntegration: boolean): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -53,7 +53,7 @@ function studentPage(courseId: string, showResources: boolean): string {
       <h1>Student Learning</h1>
       <p>${showResources ? 'Browse your course modules, learning units, and materials.' : 'Enter a course ID to request the learning modules available to you.'}</p>
     </header>
-    <p class="notice">Protected student access is still in development. Learning units and file downloads are unavailable here.</p>
+    <p class="notice">${localIntegration ? 'Local development. Sign in through Identity as an assigned student and enter the Module 2 course ID. File downloads are unavailable.' : 'Protected student access is still in development. Learning units and file downloads are unavailable here.'}</p>
     <section class="panel" aria-labelledby="course-heading">
       <h2 id="course-heading">Select a course</h2>
       <form id="course-form" method="get" action="${base}/learn">
@@ -80,7 +80,7 @@ function studentPage(courseId: string, showResources: boolean): string {
     const prompt = showResources ? 'Select Refresh Content to load the latest course materials.' : 'Enter a course ID and select Load Content.';
     const requestError = 'Could not load course content. Please try again.';
     const errors = {
-      401: showResources ? 'Sign-in required. Return to your demo courses to sign in again.' : 'Sign-in required. Sign in through Identity, then try again.',
+      401: showResources && !${localIntegration} ? 'Sign-in required. Return to your demo courses to sign in again.' : 'Sign-in required. Sign in through Identity, then try again.',
       403: 'Course access denied.',
       404: showResources ? 'This course or module is no longer available. Select Refresh Content to check again.' : 'This course or its protected content endpoint is unavailable.',
       503: 'The course permission service is unavailable. Please try again later.',
@@ -242,10 +242,10 @@ function studentPage(courseId: string, showResources: boolean): string {
 </html>`
 }
 
-export function createStudentUiRoutes({ showResources = false } = {}) {
+export function createStudentUiRoutes({ showResources = false, localIntegration = false } = {}) {
   return new Elysia().get('/learn', ({ query, set }) => {
     set.headers['content-type'] = 'text/html; charset=utf-8'
-    return studentPage(typeof query.courseId === 'string' ? query.courseId : '', showResources)
+    return studentPage(typeof query.courseId === 'string' ? query.courseId : '', showResources, localIntegration)
   })
 }
 

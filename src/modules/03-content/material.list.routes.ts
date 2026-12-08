@@ -13,6 +13,7 @@ import type { ModuleAccessAuthorizer } from './module.access.routes'
 
 export interface MaterialListRouteOptions {
   authorizeInstructor?: ModuleAccessAuthorizer
+  hideStorageFilename?: boolean
 
   /** Trusted server-side database dependency. */
   database?: Database
@@ -82,7 +83,11 @@ export function createMaterialListRoutes(
         )
 
         set.status = 200
-        return { materials }
+        return {
+          materials: options.hideStorageFilename
+            ? materials.map(({ storedFilename, ...metadata }) => metadata)
+            : materials,
+        }
       } catch {
         set.status = 500
         return {

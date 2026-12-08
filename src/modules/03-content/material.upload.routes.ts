@@ -12,6 +12,7 @@ import type { ModuleAccessAuthorizer } from './module.access.routes'
 
 export interface MaterialUploadRouteOptions {
   authorizeInstructor?: ModuleAccessAuthorizer
+  hideStorageFilename?: boolean
 
   /** Trusted server configuration, never taken from request data. */
   uploadDirectory?: string
@@ -121,6 +122,10 @@ export function createMaterialUploadRoutes(
         )
 
         set.status = 201
+        if (options.hideStorageFilename) {
+          const { storedFilename, ...materialMetadata } = persistedMaterial
+          return { material: materialMetadata }
+        }
         return { material: persistedMaterial }
       } catch {
         // Remove the uploaded file if metadata persistence fails.

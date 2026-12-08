@@ -2,7 +2,7 @@ import { Elysia } from 'elysia'
 import { escapeHtml } from '../../core/pages'
 import { MAX_MATERIAL_SIZE } from './material.validation'
 
-function managementPage(courseId: string, showResources: boolean): string {
+function managementPage(courseId: string, showResources: boolean, localIntegration: boolean): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -46,7 +46,7 @@ function managementPage(courseId: string, showResources: boolean): string {
 <body><main>
   <nav aria-label="Main navigation"><a href="/03-content">Module 3 home</a><a href="/">C3L homepage</a></nav>
   <header><h1>Module 3 Content Management</h1><p class="lead">Create learning modules and organize your course by week or topic.</p></header>
-  <p class="notice" id="authorization-notice"><strong>Trusted course authorization required.</strong> Creating, listing, and organizing modules, changing publication or visibility, and uploading materials are currently unavailable while instructor permissions are being integrated.</p>
+  <p class="notice" id="authorization-notice">${localIntegration ? '<strong>Local development.</strong> Sign in through Identity as an assigned instructor and enter the Module 2 course ID.' : '<strong>Trusted course authorization required.</strong> Creating, listing, and organizing modules, changing publication or visibility, and uploading materials are currently unavailable while instructor permissions are being integrated.'}</p>
   <section class="panel" aria-labelledby="course-heading">
     <h2 id="course-heading">Select a course</h2>
     <form id="course-form">
@@ -423,11 +423,11 @@ function managementPage(courseId: string, showResources: boolean): string {
 </body></html>`
 }
 
-export function createContentUiRoutes({ showResources = false } = {}) {
+export function createContentUiRoutes({ showResources = false, localIntegration = false } = {}) {
   return new Elysia().get('/manage', ({ request, set }) => {
     const courseId = new URL(request.url).searchParams.get('courseId') ?? ''
     set.headers['content-type'] = 'text/html; charset=utf-8'
-    return managementPage(courseId, showResources)
+    return managementPage(courseId, showResources, localIntegration)
   })
 }
 

@@ -16,36 +16,51 @@ import { Elysia } from 'elysia'
 import { defineModule, moduleBase } from '../../core/defineModule'
 import { createDenyAllCoursePermissions } from './content.policy'
 import { createStudentContentRoutes } from './content.student.routes'
-import { studentUiRoutes } from './content.student.ui'
-import { contentUiRoutes } from './content.ui'
+import { createStudentUiRoutes } from './content.student.ui'
+import { createContentUiRoutes } from './content.ui'
 import { createInstructorModuleRoutes } from './module.instructor.routes'
 import { createModuleAccessRoutes } from './module.access.routes'
 import { createMaterialUploadRoutes } from './material.upload.routes'
 
+import { getLocalContentDependencies } from './content.local-bootstrap'
+import { createStudentResourceRoutes } from './content.student.resources.routes'
+import { createMaterialListRoutes } from './material.list.routes'
+import { createUnitRoutes } from './unit.routes'
+
 const base = moduleBase(import.meta.dir)
+
+const local = getLocalContentDependencies()
+const localUi = { showResources: Boolean(local), localIntegration: Boolean(local) }
+const instructor = { authorizeInstructor: local?.authorizeInstructor }
+
+const router = new Elysia()
+  .use(createInstructorModuleRoutes(instructor.authorizeInstructor))
+  .use(createContentUiRoutes(localUi))
+  .use(createStudentUiRoutes(localUi))
+  .use(
+    createStudentContentRoutes(
+      local ?? {
+        identity: { currentUser: async () => null },
+        courses: { getCourse: async () => null },
+        permissions: createDenyAllCoursePermissions(),
+      },
+    ),
+  )
+  .use(createModuleAccessRoutes(instructor))
+  .use(createMaterialUploadRoutes({ ...instructor, hideStorageFilename: Boolean(local) }))
+
+if (local) {
+  router
+    .use(createUnitRoutes(instructor))
+    .use(createMaterialListRoutes({ ...instructor, hideStorageFilename: true }))
+    .use(createStudentResourceRoutes(local))
+}
 
 export default defineModule({
   name: 'Module 3: Content Management',
   description: 'Units, learning materials, publishing',
 
-  router: new Elysia()
-    // Creation and listing stay disabled until trusted instructor permissions are configured.
-    .use(createInstructorModuleRoutes())
-    .use(contentUiRoutes)
-    .use(studentUiRoutes)
-    // Temporary denial-only wiring until trusted identity and course permissions are available.
-    .use(
-      createStudentContentRoutes({
-        identity: { currentUser: async () => null },
-        courses: { getCourse: async () => null },
-        permissions: createDenyAllCoursePermissions(),
-      }),
-    )
-    // Sprint 2: Publishing and visibility routes.
-    // Deny mutations until trusted instructor authorization is integrated.
-    .use(createModuleAccessRoutes())
-    // Uploads also deny by default without trusted course authorization.
-    .use(createMaterialUploadRoutes())
+  router: router
     // Front page of this module. The button on the home page opens it.
     .get(
       '/',
@@ -100,13 +115,13 @@ export default defineModule({
       <section class="card" aria-labelledby="instructor-heading">
         <h2 id="instructor-heading">Instructor Workspace</h2>
         <p>Create and browse learning modules, or filter them by week and topic.</p>
-        <p class="status"><strong>Sprint-2 prototype.</strong> This workspace opens without sign-in.</p>
+        <p class="status">${local ? 'Sign in through Identity with an assigned instructor account.' : '<strong>Sprint-2 prototype.</strong> This workspace opens without sign-in.'}</p>
         <a class="action" href="${base}/manage">Manage learning modules</a>
       </section>
       <section class="card" aria-labelledby="student-heading">
         <h2 id="student-heading">Student Learning</h2>
         <p>This space will give enrolled students access to course materials made available to them.</p>
-        <p class="status"><strong>Protected student access is still in development.</strong></p>
+        <p class="status"><strong>${local ? 'Sign in through Identity with an assigned student account.' : 'Protected student access is still in development.'}</strong></p>
         <a class="action" href="${base}/learn">Open Student Learning</a>
       </section>
     </div>
