@@ -15,6 +15,11 @@
 import { Elysia } from 'elysia'
 import { defineModule, moduleBase } from '../../core/defineModule'
 import { createDenyAllCoursePermissions } from './content.policy'
+import { createGuardedStudentPdfReader } from './content.student.pdf.reader'
+import {
+  createStudentPdfDownloadRoutes,
+  createStudentPdfViewRoutes,
+} from './content.student.pdf.routes'
 import { createStudentContentRoutes } from './content.student.routes'
 import { createStudentUiRoutes } from './content.student.ui'
 import { createContentUiRoutes } from './content.ui'
@@ -30,7 +35,12 @@ import { createUnitRoutes } from './unit.routes'
 const base = moduleBase(import.meta.dir)
 
 const local = getLocalContentDependencies()
-const localUi = { showResources: Boolean(local), localIntegration: Boolean(local) }
+const memoryPdf = local?.memoryPdf
+const localUi = {
+  showResources: Boolean(local),
+  localIntegration: Boolean(local),
+  showPdfActions: Boolean(memoryPdf),
+}
 const instructor = { authorizeInstructor: local?.authorizeInstructor }
 
 const router = new Elysia()
@@ -47,13 +57,32 @@ const router = new Elysia()
     ),
   )
   .use(createModuleAccessRoutes(instructor))
-  .use(createMaterialUploadRoutes({ ...instructor, hideStorageFilename: Boolean(local) }))
+  .use(
+    createMaterialUploadRoutes({
+      ...instructor,
+      hideStorageFilename: Boolean(local),
+      ...(memoryPdf && {
+        pdfBlobStorage: true,
+        database: memoryPdf.database,
+        uploadDirectory: memoryPdf.uploadDirectory,
+      }),
+    }),
+  )
 
 if (local) {
   router
     .use(createUnitRoutes(instructor))
     .use(createMaterialListRoutes({ ...instructor, hideStorageFilename: true }))
     .use(createStudentResourceRoutes(local))
+}
+
+if (local && memoryPdf) {
+  const pdf = {
+    ...local,
+    database: memoryPdf.database,
+    readPdf: createGuardedStudentPdfReader(memoryPdf.database),
+  }
+  router.use(createStudentPdfViewRoutes(pdf)).use(createStudentPdfDownloadRoutes(pdf))
 }
 
 export default defineModule({
@@ -111,6 +140,7 @@ export default defineModule({
       <h1>Module 3: Content Management</h1>
       <p>Organize learning units and materials by week or topic, and manage when course content becomes visible to students.</p>
     </header>
+    ${memoryPdf ? '<p><strong>Disposable PDF demo.</strong> Course access uses development assignments. Module 3 content is lost when the server stops.</p>' : ''}
     <div class="workspaces">
       <section class="card" aria-labelledby="instructor-heading">
         <h2 id="instructor-heading">Instructor Workspace</h2>

@@ -1,16 +1,20 @@
 import { expect, test } from 'bun:test'
-import { cp, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, rm, stat, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { request } from 'node:http'
 import { basename, join, resolve } from 'node:path'
 
 import { Elysia } from 'elysia'
 import { createLocalContentDependencies } from './content.local-mode'
 import { createStudentContentRoutes } from './content.student.routes'
+import { testPdf } from './material.pdf.test-fixture'
+import { MAX_MATERIAL_SIZE } from './material.validation'
 
 const origin = 'http://localhost:3000'
 const identity = '/01-identity-users/api'
 const courses = '/02-courses'
 const content = '/03-content/api/courses'
+const pdfLauncher = 'src/modules/03-content/content.local-c3l-pdf.server.ts'
 const launcher = 'src/modules/03-content/content.local-c3l.server.ts'
 
 test('dedicated launcher uses real local sessions and courses with explicit assignments', async () => {
@@ -19,6 +23,10 @@ test('dedicated launcher uses real local sessions and courses with explicit assi
   const environment = {
     NODE_ENV: 'test',
     PORT: '3000',
+    TEMP: root,
+    TMP: root,
+    TMPDIR: root,
+    C3L_CONTENT_FULL_PDF_DEMO: '0',
     C3L_CONTENT_LOCAL_C3L: '1',
     C3L_CONTENT_UPLOAD_DIR: join(root, 'uploads'),
   }
@@ -35,8 +43,8 @@ test('dedicated launcher uses real local sessions and courses with explicit assi
     })
   }
 
-  async function start(args: string[], readyMessage: string) {
-    const child = spawn(args)
+  async function start(args: string[], readyMessage: string, env = environment) {
+    const child = spawn(args, env)
     server = child
     const reader = child.stdout.getReader()
     try {
@@ -59,8 +67,8 @@ test('dedicated launcher uses real local sessions and courses with explicit assi
     server = undefined
   }
 
-  async function rejectsStartup(env: typeof environment, message: string) {
-    const child = spawn([launcher], env)
+  async function rejectsStartup(env: typeof environment, message: string, entry = launcher) {
+    const child = spawn([entry], env)
     expect(await child.exited).toBe(1)
     expect(await new Response(child.stderr).text()).toContain(message)
   }
@@ -108,9 +116,7 @@ test('dedicated launcher uses real local sessions and courses with explicit assi
         'src/app.ts',
         'src/index.ts',
         'src/core',
-        'src/modules/01-identity-users',
-        'src/modules/02-courses',
-        'src/modules/03-content',
+        'src/modules',
       ].map((path) =>
         cp(join(repo, path), join(root, path), {
           recursive: true,
@@ -135,7 +141,11 @@ test('dedicated launcher uses real local sessions and courses with explicit assi
     await rejectsStartup({ ...environment, NODE_ENV: 'production' }, 'Development only')
     await rejectsStartup({ ...environment, C3L_CONTENT_LOCAL_C3L: '0' }, 'Development only')
 
-    await start(['--watch', 'src/index.ts'], 'C3L is running')
+    const pdfEnvironment = { ...environment, C3L_CONTENT_FULL_PDF_DEMO: '1' }
+    await rejectsStartup(environment, 'C3L_CONTENT_FULL_PDF_DEMO=1', pdfLauncher)
+    await rejectsStartup({ ...pdfEnvironment, NODE_ENV: 'production' }, 'Development only', pdfLauncher)
+    await rejectsStartup({ ...pdfEnvironment, C3L_CONTENT_LOCAL_C3L: '0' }, 'Development only', pdfLauncher)
+    await start(['--watch', 'src/index.ts'], 'C3L is running', pdfEnvironment)
     const admin = await account('admin', 'sign-up')
     const instructor = await account('instructor', 'sign-up')
     const student = await account('student', 'sign-up')
@@ -182,6 +192,9 @@ test('dedicated launcher uses real local sessions and courses with explicit assi
     expect((await call(`${path}/modules`, instructor.cookie)).status).toBe(403)
     expect((await call(`${path}/student/modules`, student.cookie)).status).toBe(401)
     expect((await call(`${path}/modules/example/units`, instructor.cookie)).status).toBe(404)
+    for (const action of ['view', 'download']) {
+      expect((await call(`${path}/student/modules/example/materials/example/${action}`)).status).toBe(404)
+    }
     await stop()
 
     const assignments = await Bun.file(fixtures).text()
@@ -261,16 +274,32 @@ test('dedicated launcher uses real local sessions and courses with explicit assi
     expect((await call(`${resources}/units`, manager)).status).toBe(200)
     expect((await call(`${studied}/units`, learner)).status).toBe(200)
 
-    const form = new FormData()
-    form.set('file', new File(['%PDF-1.4'], 'lesson.pdf', { type: 'application/pdf' }))
-    const upload = await call(`${resources}/materials`, manager, {
-      method: 'POST',
-      body: form,
-      headers: { origin },
-    })
+    function uploadToLocalLauncher(file: File) {
+      const form = new FormData()
+      form.set('file', file)
+      return call(`${resources}/materials`, manager, {
+        method: 'POST',
+        body: form,
+        headers: { origin },
+      })
+    }
+
+    const rejected = await uploadToLocalLauncher(new File([testPdf()], 'lesson.pdf', {
+      type: 'application/pdf',
+    }))
+    expect(rejected.status).toBe(503)
+    expect(await rejected.json()).toEqual({ error: 'Trusted PDF storage unavailable' })
+    expect(await stat(environment.C3L_CONTENT_UPLOAD_DIR).catch(() => null)).toBeNull()
+    const emptyList = await call(`${resources}/materials`, manager)
+    expect(emptyList.status).toBe(200)
+    expect(await emptyList.json()).toEqual({ materials: [] })
+
+    const upload = await uploadToLocalLauncher(new File(['document'], 'lesson.doc', {
+      type: 'application/msword',
+    }))
     expect(upload.status).toBe(201)
     const uploaded = (await upload.json()) as { material: object }
-    expect(uploaded.material).toMatchObject({ filename: 'lesson.pdf' })
+    expect(uploaded.material).toMatchObject({ filename: 'lesson.doc' })
     expect(uploaded.material).not.toHaveProperty('storedFilename')
     for (const [url, cookie] of [
       [resources, manager],
@@ -279,14 +308,135 @@ test('dedicated launcher uses real local sessions and courses with explicit assi
       const list = await call(`${url}/materials`, cookie)
       expect(list.status).toBe(200)
       const { materials } = (await list.json()) as { materials: object[] }
-      expect(materials).toEqual([expect.objectContaining({ filename: 'lesson.pdf' })])
+      expect(materials).toEqual([expect.objectContaining({ filename: 'lesson.doc' })])
       expect(materials[0]).not.toHaveProperty('storedFilename')
     }
+
+    for (const action of ['view', 'download']) {
+      expect((await call(`${studied}/materials/example/${action}`, learner)).status).toBe(404)
+    }
+    expect(await (await call('/03-content/learn')).text()).toContain('const showPdfActions = false')
+    await stop()
+
+    async function startPdfDemo() {
+      await start([pdfLauncher], 'Module 3 content is disposable', pdfEnvironment)
+    }
+
+    await startPdfDemo()
+    const homepage = await (await call('/')).text()
+    for (const modulePath of ['/01-identity-users', '/02-courses', '/03-content', '/12-dashboard']) {
+      expect(homepage).toContain(modulePath)
+    }
+    expect((await fetch('http://127.0.0.1:3000/')).status).toBe(403)
+    expect(await (await call('/03-content/learn')).text()).toContain('const showPdfActions = true')
+    const pdfManager = (await account('instructor', 'sign-in')).cookie
+    const pdfLearner = (await account('student', 'sign-in')).cookie
+    const pdfAdmin = (await account('admin', 'sign-in')).cookie
+    expect((await call(`${path}/modules`, pdfAdmin)).status).toBe(200)
+    expect((await call(`${content}/${other}/modules`, pdfAdmin)).status).toBe(403)
+
+    const newModule = await call(`${path}/modules`, pdfManager, json('POST', { title: 'PDF lesson' }))
+    expect(newModule.status).toBe(201)
+    const { module: demoModule } = (await newModule.json()) as { module: { id: string } }
+    const manage = `${path}/modules/${demoModule.id}`
+    const study = `${path}/student/modules/${demoModule.id}`
+    expect((await call(`${manage}/units`, pdfManager, json('POST', { title: 'PDF unit' }))).status).toBe(201)
+
+    const bytes = testPdf()
+    function uploadMaterial(name: string, mime: string, body: string, cookie = pdfManager, headers = { origin }) {
+      const form = new FormData()
+      form.set('file', new File([body], name, { type: mime }))
+      return call(`${manage}/materials`, cookie, { method: 'POST', body: form, headers })
+    }
+
+    expect((await uploadMaterial('renamed.doc', 'application/msword', bytes)).status).toBe(400)
+    expect((await uploadMaterial('invalid.pdf', 'application/pdf', '%PDF-1.4')).status).toBe(400)
+    expect((await uploadMaterial('lesson.pdf', 'application/pdf', bytes, pdfLearner)).status).toBe(403)
+    expect((await uploadMaterial('lesson.pdf', 'application/pdf', bytes, pdfManager, { origin: 'https://example.test' })).status).toBe(403)
+    expect((await uploadMaterial('sample.doc', 'application/msword', 'document')).status).toBe(201)
+
+    const uploadedPdf = await uploadMaterial('lesson.pdf', 'application/pdf', bytes, pdfAdmin)
+    expect(uploadedPdf.status).toBe(201)
+    const { material } = (await uploadedPdf.json()) as { material: { id: string } }
+    expect(material).not.toHaveProperty('storedFilename')
+
+    // Check that the server rejects an oversized declared HTTP body before sending it.
+    const oversized = await new Promise<number | undefined>((resolve, reject) => {
+      const client = request(`http://127.0.0.1:3000${manage}/materials`, {
+        method: 'POST',
+        headers: {
+          host: 'localhost:3000',
+          origin,
+          cookie: pdfManager,
+          expect: '100-continue',
+          'content-length': MAX_MATERIAL_SIZE + 128 * 1024,
+        },
+      }, (response) => {
+        response.resume()
+        resolve(response.statusCode)
+      })
+      client.on('error', reject)
+      client.on('continue', () => client.destroy(new Error('Oversized body was accepted')))
+      client.setTimeout(3000, () => client.destroy(new Error('No response to oversized body')))
+      client.flushHeaders()
+    })
+    expect(oversized).toBe(413)
+
+    async function changeState(publication: boolean, visible: boolean) {
+      expect((await call(`${manage}/publication`, pdfManager, json('PATCH', { published: publication }))).status).toBe(200)
+      expect((await call(`${manage}/visibility`, pdfManager, json('PATCH', { visibility: visible ? 'visible' : 'hidden' }))).status).toBe(200)
+    }
+
+    for (const [published, visible] of [[false, true], [true, false]] as const) {
+      await changeState(published, visible)
+      for (const action of ['view', 'download']) {
+        expect((await call(`${study}/materials/${material.id}/${action}`, pdfLearner)).status).toBe(404)
+      }
+    }
+
+    await changeState(true, true)
+    const metadata = await call(`${study}/materials`, pdfLearner)
+    expect(metadata.status).toBe(200)
+    const listed = (await metadata.json()) as { materials: object[] }
+    expect(listed.materials).toEqual(expect.arrayContaining([
+      expect.objectContaining({ filename: 'lesson.pdf' }),
+      expect.objectContaining({ filename: 'sample.doc' }),
+    ]))
+    for (const item of listed.materials) expect(item).not.toHaveProperty('storedFilename')
+
+    for (const [action, disposition] of [['view', 'inline'], ['download', 'attachment']] as const) {
+      const endpoint = `${study}/materials/${material.id}/${action}`
+      expect((await call(endpoint)).status).toBe(401)
+      expect((await call(endpoint, pdfManager, {
+        headers: { 'x-user-role': 'student', 'x-user-id': student.id },
+      })).status).toBe(403)
+      for (const id of [other, archived]) {
+        const denied = endpoint.replace(path, `${content}/${id}`)
+        expect((await call(denied, pdfLearner)).status).toBe(403)
+      }
+      expect((await call(endpoint.replace(material.id, crypto.randomUUID()), pdfLearner)).status).toBe(404)
+      expect((await call(endpoint, pdfLearner, { headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(403)
+      const response = await call(endpoint, pdfLearner)
+      expect(response.status).toBe(200)
+      expect(response.headers.get('content-type')).toBe('application/pdf')
+      expect(response.headers.get('content-disposition')).toStartWith(disposition)
+      expect(response.headers.get('cache-control')).toBe('private, no-store')
+      expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+      expect(new Uint8Array(await response.arrayBuffer())).toEqual(new TextEncoder().encode(bytes))
+    }
+
+    await stop()
+    await startPdfDemo()
+    const restartedLearner = (await account('student', 'sign-in')).cookie
+    expect((await call(`${study}/materials/${material.id}/download`, restartedLearner)).status).toBe(404)
+    const afterRestart = await call(`${path}/student/modules`, restartedLearner)
+    expect(afterRestart.status).toBe(200)
+    expect(await afterRestart.json()).toMatchObject({ modules: [] })
   } finally {
     await stop()
     await rm(root, { recursive: true, force: true, maxRetries: 3 })
   }
-}, 30_000)
+}, 60_000)
 
 test.each([
   ['identity', 401],

@@ -9,6 +9,7 @@ export function createLocalContentDependencies(
   trustedOrigin: string,
   fixtures: LocalCourseFixture[],
   fetcher: NonNullable<Parameters<typeof createIdentityAdapter>[0]['fetcher']> = fetch,
+  allowAssignedAdmins = false,
 ) {
   if (Bun.env.NODE_ENV === 'production') {
     throw new Error('Local content permissions cannot run in production.')
@@ -19,7 +20,7 @@ export function createLocalContentDependencies(
   }
 
   const identity = createIdentityAdapter({ origin: trustedOrigin, fetcher })
-  const permissions = createLocalCoursePermissions(fixtures)
+  const permissions = createLocalCoursePermissions(fixtures, allowAssignedAdmins)
   const endpoint = new URL('/02-courses/api/courses', trustedOrigin)
 
   const courses: CourseAdapter = {

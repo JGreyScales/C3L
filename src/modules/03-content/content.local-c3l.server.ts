@@ -1,10 +1,16 @@
 import type { MainApp } from '../../app'
 import { getRegisteredModules } from '../../core/registry'
 import {
+  assertFullC3lPdfOptIn,
   assertLocalContentOptIn,
   localContentOrigin,
+  type LocalMemoryPdfDemo,
   withLocalContentBootstrap,
 } from './content.local-bootstrap'
+
+import { isPdfStorageTrusted } from './material.pdf.trust'
+import { MAX_MATERIAL_SIZE } from './material.validation'
+import { withContentDatabase } from './module.service'
 
 const hostname = '127.0.0.1'
 const port = 3000
@@ -22,13 +28,15 @@ function isAllowedRequest(request: Request) {
   )
 }
 
-async function start() {
-  try {
-    assertLocalContentOptIn()
-  } catch (error) {
-    console.error('[C3L local]', (error as Error).message)
-    process.exit(1)
+export async function startLocalC3l(memoryPdf?: LocalMemoryPdfDemo) {
+  if (memoryPdf) assertFullC3lPdfOptIn()
+  else assertLocalContentOptIn()
+  if (memoryPdf && !isPdfStorageTrusted(memoryPdf.database)) {
+    throw new Error('Trusted in-memory PDF storage unavailable.')
   }
+
+  const run = <T>(operation: () => T) =>
+    memoryPdf ? withContentDatabase(memoryPdf.database, operation) : operation()
 
   // Reserve the port before loading modules that open development databases.
   let app: MainApp | undefined
@@ -38,16 +46,18 @@ async function start() {
       hostname,
       port,
       reusePort: false,
+      ...(memoryPdf && { maxRequestBodySize: MAX_MATERIAL_SIZE + 64 * 1024 }),
       fetch(request) {
         if (!isAllowedRequest(request)) return new Response('Forbidden', { status: 403 })
-        return app ? app.fetch(request) : new Response('C3L is starting', { status: 503 })
+        if (!app) return new Response('C3L is starting', { status: 503 })
+        const readyApp = app
+        return run(() => readyApp.fetch(request))
       },
     })
   } catch {
-    console.error(
-      '[C3L local] Could not bind 127.0.0.1:3000. Check whether another process is using port 3000.',
+    throw new Error(
+      'Could not bind 127.0.0.1:3000. Check whether another process is using port 3000.',
     )
-    process.exit(1)
   }
 
   try {
@@ -63,7 +73,7 @@ async function start() {
       },
       async () => {
         const { createApp } = await import('../../app')
-        const mainApp = await createApp()
+        const mainApp = await run(() => createApp())
         const paths = new Set(getRegisteredModules(mainApp.router).map(({ path }) => path))
         if (
           !['/01-identity-users', '/02-courses', '/03-content'].every((path) => paths.has(path))
@@ -72,14 +82,22 @@ async function start() {
         }
         return mainApp
       },
+      memoryPdf,
     )
   } catch (error) {
     server.stop(true)
-    console.error('[C3L local] Could not initialize C3L.', (error as Error).message)
-    process.exit(1)
+    throw error
   }
 
   console.log(`[C3L local] Open ${browserOrigin.origin} in your browser.`)
+  return server
 }
 
-if (import.meta.main) await start()
+if (import.meta.main) {
+  try {
+    await startLocalC3l()
+  } catch (error) {
+    console.error('[C3L local]', (error as Error).message)
+    process.exitCode = 1
+  }
+}

@@ -9,6 +9,7 @@ export interface LocalCourseFixture {
 
 export function createLocalCoursePermissions(
   fixtures: LocalCourseFixture[],
+  allowAssignedAdmins = false,
 ): CoursePermissionAdapter {
   const assignments = new Map<string, { instructors: Set<string>; students: Set<string> }>()
 
@@ -41,7 +42,7 @@ export function createLocalCoursePermissions(
     async canManage(user, courseId) {
       return (
         isActiveUser(user) &&
-        user.role === 'instructor' &&
+        (user.role === 'instructor' || (allowAssignedAdmins && user.role === 'admin')) &&
         assignments.get(courseId)?.instructors.has(user.id) === true
       )
     },

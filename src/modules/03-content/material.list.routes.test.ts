@@ -292,9 +292,9 @@ describe('Instructor material listing API', () => {
         form.append(
           'file',
           new File(
-            ['%PDF-1.4\nDemo learning material'],
-            'demo.pdf',
-            { type: 'application/pdf' },
+            ['Demo learning material'],
+            'demo.doc',
+            { type: 'application/msword' },
           ),
         )
 

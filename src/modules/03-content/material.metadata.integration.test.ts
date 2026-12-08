@@ -12,7 +12,7 @@ import { getMaterialsFromDatabase } from './content.database'
 import { getLearningMaterialsByModule } from './material.service'
 import type { LearningMaterial } from './material.model'
 
-// Create a valid PDF upload request for integration testing.
+// Create a valid DOC upload request for integration testing.
 function createUploadRequest(
   courseId: string,
   moduleId: string,
@@ -22,9 +22,9 @@ function createUploadRequest(
   form.append(
     'file',
     new File(
-      ['%PDF-1.4\nTest PDF content'],
-      'lecture.pdf',
-      { type: 'application/pdf' },
+      ['Test DOC content'],
+      'lecture.doc',
+      { type: 'application/msword' },
     ),
   )
 
@@ -76,8 +76,8 @@ describe('Learning material metadata integration', () => {
 
       expect(body.material.courseId).toBe(courseId)
       expect(body.material.moduleId).toBe(module.id)
-      expect(body.material.filename).toBe('lecture.pdf')
-      expect(body.material.mimeType).toBe('application/pdf')
+      expect(body.material.filename).toBe('lecture.doc')
+      expect(body.material.mimeType).toBe('application/msword')
       expect(body.material.size).toBeGreaterThan(0)
 
       expect(
