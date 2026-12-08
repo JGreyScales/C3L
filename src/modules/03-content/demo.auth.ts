@@ -9,10 +9,10 @@ const accounts = {
   unenrolled: { id: 'unenrolled', role: 'student', active: true },
 } as const satisfies Record<string, AuthenticatedUser>
 const passphrase = 'C3L-Demo-101'
-const cookieName = 'c3l_content_demo_session'
+const defaultCookieName = 'c3l_content_demo_session'
 const sessionSeconds = 4 * 60 * 60
 
-function tokenFrom(request: Request) {
+function tokenFrom(request: Request, cookieName: string) {
   return request.headers
     .get('cookie')
     ?.split(';')
@@ -21,11 +21,11 @@ function tokenFrom(request: Request) {
     ?.slice(cookieName.length + 1)
 }
 
-function sessionCookie(value: string, maxAge: number) {
+function sessionCookie(cookieName: string, value: string, maxAge: number) {
   return `${cookieName}=${value}; Path=/03-content; HttpOnly; SameSite=Strict; Max-Age=${maxAge}`
 }
 
-export function createDemoAuth() {
+export function createDemoAuth(cookieName = defaultCookieName) {
   const sessions = new Map<string, { user: AuthenticatedUser; expires: number }>()
   const policy: ContentPolicyDependencies = {
     courses: { getCourse: async (courseId) => (courseId === demoCourse.id ? demoCourse : null) },
@@ -38,12 +38,12 @@ export function createDemoAuth() {
   }
 
   function revoke(request: Request) {
-    const token = tokenFrom(request)
+    const token = tokenFrom(request, cookieName)
     if (token) sessions.delete(token)
   }
 
   function currentUser(request: Request) {
-    const token = tokenFrom(request)
+    const token = tokenFrom(request, cookieName)
     if (!token) return null
     const session = sessions.get(token)
     if (!session) return null
@@ -78,11 +78,11 @@ export function createDemoAuth() {
         user: accounts[username as keyof typeof accounts],
         expires: now + sessionSeconds * 1000,
       })
-      return sessionCookie(token, sessionSeconds)
+      return sessionCookie(cookieName, token, sessionSeconds)
     },
     logout(request: Request) {
       revoke(request)
-      return sessionCookie('', 0)
+      return sessionCookie(cookieName, '', 0)
     },
   }
 }

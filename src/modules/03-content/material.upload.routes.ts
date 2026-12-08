@@ -24,6 +24,9 @@ export interface MaterialUploadRouteOptions {
   /** Explicit server-side opt-in for guarded PDF BLOB storage. */
   pdfBlobStorage?: boolean
 
+  /** PDF-only modes never permit file-backed uploads. */
+  pdfOnly?: boolean
+
   /** Trusted server configuration, never taken from request data. */
   uploadDirectory?: string
 
@@ -103,9 +106,14 @@ export function createMaterialUploadRoutes(
         return { error: validationError }
       }
 
+      if (options.pdfOnly && file.type.toLowerCase() !== 'application/pdf') {
+        set.status = 400
+        return { error: 'Only PDF uploads are supported here' }
+      }
+
       // Protected PDF storage never falls back to physical files.
       if (
-        options.pdfBlobStorage === true &&
+        (options.pdfBlobStorage === true || options.pdfOnly === true) &&
         file.type.toLowerCase() === 'application/pdf'
       ) {
         if (!isPdfStorageTrusted(database)) {
