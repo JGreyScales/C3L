@@ -299,20 +299,20 @@ test('loopback HTTP demo supports the instructor-to-student workflow in isolated
       }
 
       const form = new FormData()
-      form.append('file', new File(['%PDF-demo'], 'field-notes.pdf', { type: 'application/pdf' }))
+      form.append('file', new File(['demo text'], 'field-notes.doc', { type: 'application/msword' }))
       const upload = await request(`${modules}/${module.id}/materials`, {
         method: 'POST',
         body: form,
       })
       expect(upload.status).toBe(201)
       expect(await upload.json()).toMatchObject({
-        material: { courseId, moduleId: module.id, filename: 'field-notes.pdf' },
+        material: { courseId, moduleId: module.id, filename: 'field-notes.doc' },
       })
       expect(await readdir(join(directory, 'demo-uploads'))).toHaveLength(1)
       const listedMaterials = await request(`${modulePath}/materials`)
       expect(listedMaterials.status).toBe(200)
       expect(await listedMaterials.json()).toMatchObject({
-        materials: [{ filename: 'field-notes.pdf', mimeType: 'application/pdf', size: 9 }],
+        materials: [{ filename: 'field-notes.doc', mimeType: 'application/msword', size: 9 }],
       })
 
       const change = async (operation: string, body: object) => {
@@ -341,7 +341,7 @@ test('loopback HTTP demo supports the instructor-to-student workflow in isolated
       const studentMaterials = await asStudent(`${studentModulePath}/materials`)
       expect(studentMaterials.status).toBe(200)
       const metadata = (await studentMaterials.json()) as { materials: Record<string, unknown>[] }
-      expect(metadata.materials).toMatchObject([{ filename: 'field-notes.pdf' }])
+      expect(metadata.materials).toMatchObject([{ filename: 'field-notes.doc' }])
       expect(metadata.materials[0]).not.toHaveProperty('storedFilename')
       await change('publication', { published: false })
       expect(await readStudent()).toEqual([])
@@ -375,7 +375,7 @@ test('demo modules, access state, and uploaded files survive a process restart',
   await withTestData(async (directory) => {
     const course = coursePath(courseId)
     const modules = `${course}/modules`
-    const contents = '%PDF-persistence-test'
+    const contents = 'demo persistence test'
     const saved = await withDemoProcess(directory, async (url) => {
       const cookie = await signIn(url, 'instructor')
       const request = client(url, cookie)
@@ -406,7 +406,7 @@ test('demo modules, access state, and uploaded files survive a process restart',
       }
 
       const form = new FormData()
-      form.append('file', new File([contents], 'persistent.pdf', { type: 'application/pdf' }))
+      form.append('file', new File([contents], 'persistent.doc', { type: 'application/msword' }))
       const uploaded = await request(`${modulePath}/materials`, {
         method: 'POST',
         body: form,

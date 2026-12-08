@@ -93,7 +93,7 @@ bun src/modules/03-content/content.local-c3l-pdf.server.ts
   browser Fetch Metadata. Mutations require the exact Origin. HTTP clients can omit Fetch Metadata,
   so it does not replace session verification or course checks.
 - All Module 3 metadata and PDF bytes share one guarded, in-memory connection. The standard C3L
-  startup and the earlier local launcher's behaviors are unchanged. Legacy PDFs have no file
+  startup and the earlier local launcher do not accept PDF uploads. Legacy PDFs have no file
   retrieval fallback. DOC, DOCX, MP4 and WebM keep their upload behavior, using a new scratch
   directory. Their metadata vanishes on restart, and an abrupt process kill can leave scratch files.
 - The Bun HTTP body cap is 20 MiB plus 64 KiB for multipart overhead. The 20 MiB file cap and basic

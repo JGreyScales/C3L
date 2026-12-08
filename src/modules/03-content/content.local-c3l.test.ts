@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { cp, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, rm, stat, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { request } from 'node:http'
 import { basename, join, resolve } from 'node:path'
@@ -274,16 +274,32 @@ test('dedicated launcher uses real local sessions and courses with explicit assi
     expect((await call(`${resources}/units`, manager)).status).toBe(200)
     expect((await call(`${studied}/units`, learner)).status).toBe(200)
 
-    const form = new FormData()
-    form.set('file', new File(['%PDF-1.4'], 'lesson.pdf', { type: 'application/pdf' }))
-    const upload = await call(`${resources}/materials`, manager, {
-      method: 'POST',
-      body: form,
-      headers: { origin },
-    })
+    function uploadToLocalLauncher(file: File) {
+      const form = new FormData()
+      form.set('file', file)
+      return call(`${resources}/materials`, manager, {
+        method: 'POST',
+        body: form,
+        headers: { origin },
+      })
+    }
+
+    const rejected = await uploadToLocalLauncher(new File([testPdf()], 'lesson.pdf', {
+      type: 'application/pdf',
+    }))
+    expect(rejected.status).toBe(503)
+    expect(await rejected.json()).toEqual({ error: 'Trusted PDF storage unavailable' })
+    expect(await stat(environment.C3L_CONTENT_UPLOAD_DIR).catch(() => null)).toBeNull()
+    const emptyList = await call(`${resources}/materials`, manager)
+    expect(emptyList.status).toBe(200)
+    expect(await emptyList.json()).toEqual({ materials: [] })
+
+    const upload = await uploadToLocalLauncher(new File(['document'], 'lesson.doc', {
+      type: 'application/msword',
+    }))
     expect(upload.status).toBe(201)
     const uploaded = (await upload.json()) as { material: object }
-    expect(uploaded.material).toMatchObject({ filename: 'lesson.pdf' })
+    expect(uploaded.material).toMatchObject({ filename: 'lesson.doc' })
     expect(uploaded.material).not.toHaveProperty('storedFilename')
     for (const [url, cookie] of [
       [resources, manager],
@@ -292,7 +308,7 @@ test('dedicated launcher uses real local sessions and courses with explicit assi
       const list = await call(`${url}/materials`, cookie)
       expect(list.status).toBe(200)
       const { materials } = (await list.json()) as { materials: object[] }
-      expect(materials).toEqual([expect.objectContaining({ filename: 'lesson.pdf' })])
+      expect(materials).toEqual([expect.objectContaining({ filename: 'lesson.doc' })])
       expect(materials[0]).not.toHaveProperty('storedFilename')
     }
 

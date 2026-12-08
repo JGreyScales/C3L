@@ -3,7 +3,10 @@ import { mkdtemp, readdir, rm, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, test } from 'bun:test'
-import { createLearningModule } from './module.service'
+import { getMaterialsFromDatabase } from './content.database'
+import type { LearningMaterial } from './material.model'
+import { testPdf } from './material.pdf.test-fixture'
+import { createLearningModule, getContentDatabase } from './module.service'
 import { createMaterialUploadRoutes } from './material.upload.routes'
 import { MAX_MATERIAL_SIZE } from './material.validation'
 
@@ -71,80 +74,73 @@ test.each([
 
 // These tests check if learning materials can be uploaded correctly.
 describe('M03-FR-003: Learning-material uploads', () => {
-  test('uploads a PDF to an existing learning module', async () => {
-    // Create a unique course ID for this test.
-    const courseId = `upload-test-${crypto.randomUUID()}`
-
-    // Create a module where we will upload the PDF.
-    const module = createLearningModule({
-      courseId,
-      title: 'Week 1 Materials',
-    })
-
-    // Create a form to send the file to the upload API.
+  test.each([
+    ['lecture.pdf', 'application/pdf', testPdf(), 503, 'Trusted PDF storage unavailable'],
+    ['lecture.doc', 'application/msword', testPdf(), 400, 'PDF uploads require the application/pdf media type'],
+    ['lecture.webm', 'video/webm', ' '.repeat(1023) + testPdf(), 400, 'PDF uploads require the application/pdf media type'],
+  ] as const)('rejects %s (%s) without writing a file or metadata', async (filename, mime, bytes, status, error) => {
+    const courseId = crypto.randomUUID()
+    const module = createLearningModule({ courseId, title: 'Protected materials' })
     const form = new FormData()
+    form.set('file', new File([bytes], filename, { type: mime }))
+    const response = await materialUploadRoutes.handle(new Request(
+      `http://localhost/api/courses/${courseId}/modules/${module.id}/materials`,
+      { method: 'POST', body: form },
+    ))
+    expect(response.status).toBe(status)
+    expect(await response.json()).toEqual({ error })
+    expect(await readdir(testDirectory)).toEqual([])
+    expect(getMaterialsFromDatabase(getContentDatabase(), courseId, module.id)).toEqual([])
+  })
 
-    // Create a small sample PDF file for testing.
-    const file = new File(
-      ['%PDF-1.4\nTest PDF content'],
-      'lecture.pdf',
-      { type: 'application/pdf' },
+  test('rejects a mislabeled .PDF that Bun parses as application/pdf without saving it', async () => {
+    const courseId = crypto.randomUUID()
+    const module = createLearningModule({ courseId, title: 'Protected materials' })
+    const form = new FormData()
+    form.set('file', new File(['not a PDF header'], 'lecture.PDF', { type: 'video/mp4' }))
+    const request = new Request(
+      `http://localhost/api/courses/${courseId}/modules/${module.id}/materials`,
+      { method: 'POST', body: form },
     )
 
-    // Add the PDF file to the form.
-    form.append('file', file)
+    expect(await request.clone().text()).toContain('Content-Type: video/mp4')
+    // Bun infers File.type from the filename when parsing this multipart upload.
+    const parsed = (await request.clone().formData()).get('file')
+    expect(parsed).toBeInstanceOf(File)
+    expect((parsed as File).type).toBe('application/pdf')
 
-    // Send the file to our upload endpoint.
-    const response = await materialUploadRoutes.handle(
-      new Request(
-        `http://localhost/api/courses/${courseId}/modules/${module.id}/materials`,
-        {
-          method: 'POST',
-          body: form,
-        },
-      ),
-    )
+    const response = await materialUploadRoutes.handle(request)
+    expect(response.status).toBe(503)
+    expect(await response.json()).toEqual({ error: 'Trusted PDF storage unavailable' })
+    expect(await readdir(testDirectory)).toEqual([])
+    expect(getMaterialsFromDatabase(getContentDatabase(), courseId, module.id)).toEqual([])
+  })
 
-    // Check that the server returns 201 for a successful upload.
+
+  test.each([
+    ['lecture.doc', 'application/msword'],
+    ['lecture.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    ['lecture.mp4', 'video/mp4'],
+    ['lecture.webm', 'video/webm'],
+  ])('persists supported non-PDF upload %s and its metadata', async (filename, mimeType) => {
+    const courseId = crypto.randomUUID()
+    const module = createLearningModule({ courseId, title: 'Week 1 Materials' })
+    const bytes = 'Sample non-PDF content'
+    const form = new FormData()
+    form.set('file', new File([bytes], filename, { type: mimeType }))
+    const response = await materialUploadRoutes.handle(new Request(
+      `http://localhost/api/courses/${courseId}/modules/${module.id}/materials`,
+      { method: 'POST', body: form },
+    ))
     expect(response.status).toBe(201)
-
-    // Read the information returned by the server.
-    const body = (await response.json()) as {
-      material: {
-        id: string
-        courseId: string
-        moduleId: string
-        filename: string
-        storedFilename: string
-      }
-    }
-
-
-        // Find the uploaded file inside Module 3.
-    const filePath = join(
-      testDirectory,
-      body.material.storedFilename,
-    )
-
-    // Always clean up the uploaded file.
+    const { material } = (await response.json()) as { material: LearningMaterial }
+    const filePath = join(testDirectory, material.storedFilename)
     try {
-      expect(body.material.id).toBeTruthy()
-      expect(body.material.courseId).toBe(courseId)
-      expect(body.material.moduleId).toBe(module.id)
-      expect(body.material.filename).toBe('lecture.pdf')
-
-      // Read the saved file.
-      const savedFile = Bun.file(filePath)
-
-      expect(await savedFile.exists()).toBe(true)
-      expect(await savedFile.text()).toBe(
-        '%PDF-1.4\nTest PDF content',
-      )
+      expect(material).toMatchObject({ filename, mimeType, courseId, moduleId: module.id })
+      expect(await Bun.file(filePath).text()).toBe(bytes)
+      expect(getMaterialsFromDatabase(getContentDatabase(), courseId, module.id)).toEqual([material])
     } finally {
-      // Delete the uploaded test file.
-      await unlink(filePath).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT') throw error
-      })
+      await unlink(filePath)
     }
   })
 
