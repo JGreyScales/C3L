@@ -1,117 +1,151 @@
 
 import { Elysia } from 'elysia'
-import { getLearningModulesByCourse } from './module.service'
+import { unlink } from 'node:fs/promises'
+import type { Database } from 'bun:sqlite'
+import { getContentDatabase } from './module.service'
+import { getModulesFromDatabase } from './content.database'
 import { saveLearningMaterial } from './material.storage'
 import { validateLearningMaterial } from './material.validation'
+import { saveLearningMaterialMetadata } from './material.service'
+import type { LearningMaterial } from './material.model'
 import type { ModuleAccessAuthorizer } from './module.access.routes'
 
 export interface MaterialUploadRouteOptions {
   authorizeInstructor?: ModuleAccessAuthorizer
+  hideStorageFilename?: boolean
+
   /** Trusted server configuration, never taken from request data. */
   uploadDirectory?: string
+
+  /** Optional database for demonstration and testing environments. */
+  database?: Database
 }
 
-// This route handles uploading learning materials to a module.
-// Deny by default until authentication AND course authority are integrated.
-export function createMaterialUploadRoutes(options: MaterialUploadRouteOptions = {}) {
+/**
+ * Handles learning material uploads and SQLite metadata persistence.
+ * Instructor authorization is denied by default.
+ */
+export function createMaterialUploadRoutes(
+  options: MaterialUploadRouteOptions = {},
+) {
   return new Elysia().post(
-  '/api/courses/:courseId/modules/:moduleId/materials',
-  async ({ params, request, set }) => {
-    // Get the course ID and module ID from the URL.
-    const { courseId, moduleId } = params
+    '/api/courses/:courseId/modules/:moduleId/materials',
+    async ({ params, request, set }) => {
+      const { courseId, moduleId } = params
 
-    let authorized = false
-    try {
-      authorized = (await options.authorizeInstructor?.(request, courseId)) === true
-    } catch {
-      authorized = false
-    }
-    if (!authorized) {
-      set.status = 403
-      return { error: 'Instructor authorization required.' }
-    }
+      // Verify trusted instructor authorization.
+      let authorized = false
 
-    // Check if the module exists in the selected course.
-    const module = getLearningModulesByCourse(courseId).find(
-      (item) => item.id === moduleId,
-    )
-
-    // Do not allow uploads to a missing or incorrect module.
-    if (!module) {
-      set.status = 404
-      return { error: 'Learning module not found' }
-    }
-
-    // Check that the request contains multipart form data.
-    const contentType = request.headers.get('content-type') ?? ''
-
-    if (!contentType.toLowerCase().startsWith('multipart/form-data;')) {
-      set.status = 400
-      return { error: 'Request must contain multipart form data' }
-    }
-
-    // Read the uploaded form safely.
-    let form: Awaited<ReturnType<typeof request.formData>>
-
-    try {
-    // Get the file and other information from the request.
-    form = await request.formData()
-    } catch {
-    // Return an error if the form cannot be read.
-    set.status = 400
-    return { error: 'Invalid upload form data' }
-    }
-
-    // Get the file from the form field named "file".
-    const file = form.get('file')
-
-    // Make sure an actual file was provided.
-    if (!(file instanceof File)) {
-      set.status = 400
-      return { error: 'A file is required' }
-    }
-
-    
-    // Check the file before saving it.
-    // This includes its size and supported file type.
-    const validationError = validateLearningMaterial(file)
-
-    // Return a clear error if the file is not allowed.
-    if (validationError) {
-      set.status = 400
-      return { error: validationError }
-    }
-
-
-    // Save the actual file contents to disk.
-    try {
-      const savedFile = await saveLearningMaterial(file, options.uploadDirectory)
-
-      // Create information about the uploaded material.
-      const material = {
-        id: crypto.randomUUID(),
-        courseId,
-        moduleId,
-        filename: file.name,
-        storedFilename: savedFile.storedFilename,
-        size: file.size,
-        mimeType: file.type,
-        uploadedAt: new Date().toISOString(),
+      try {
+        authorized =
+          (await options.authorizeInstructor?.(request, courseId)) === true
+      } catch {
+        authorized = false
       }
 
-      // Return success after the file has been saved.
-      set.status = 201
-      return { material }
-    } catch {
-      // Return an error if the file cannot be saved.
-      set.status = 500
-      return { error: 'Unable to save uploaded file' }
-    }
+      if (!authorized) {
+        set.status = 403
+        return { error: 'Instructor authorization required.' }
+      }
 
-  },
-  // Let us read and validate the multipart request ourselves.
-  { parse: 'none' },
-)
+      // Verify ownership using the selected database.
+      const database = options.database ?? getContentDatabase()
+      const module = getModulesFromDatabase(
+        database,
+        courseId,
+      ).find((item) => item.id === moduleId)
+
+      if (!module) {
+        set.status = 404
+        return { error: 'Learning module not found' }
+      }
+
+      // Require multipart form data.
+      const contentType = request.headers.get('content-type') ?? ''
+
+      if (!contentType.toLowerCase().startsWith('multipart/form-data;')) {
+        set.status = 400
+        return { error: 'Request must contain multipart form data' }
+      }
+
+      // Read the uploaded form safely.
+      let form: Awaited<ReturnType<typeof request.formData>>
+
+      try {
+        form = await request.formData()
+      } catch {
+        set.status = 400
+        return { error: 'Invalid upload form data' }
+      }
+
+      const file = form.get('file')
+
+      if (!(file instanceof File)) {
+        set.status = 400
+        return { error: 'A file is required' }
+      }
+
+      // Validate the uploaded file.
+      const validationError = validateLearningMaterial(file)
+
+      if (validationError) {
+        set.status = 400
+        return { error: validationError }
+      }
+
+      // Track the saved file for cleanup.
+      let savedFilePath: string | undefined
+
+      try {
+        const savedFile = await saveLearningMaterial(
+          file,
+          options.uploadDirectory,
+        )
+
+        savedFilePath = savedFile.filePath
+
+        const material: LearningMaterial = {
+          id: crypto.randomUUID(),
+          courseId,
+          moduleId,
+          filename: file.name,
+          storedFilename: savedFile.storedFilename,
+          size: file.size,
+          mimeType: file.type,
+          uploadedAt: new Date().toISOString(),
+        }
+
+        // Persist metadata in the selected database.
+        const persistedMaterial = saveLearningMaterialMetadata(
+          material,
+          database,
+        )
+
+        set.status = 201
+        if (options.hideStorageFilename) {
+          const { storedFilename, ...materialMetadata } = persistedMaterial
+          return { material: materialMetadata }
+        }
+        return { material: persistedMaterial }
+      } catch {
+        // Remove the uploaded file if metadata persistence fails.
+        if (savedFilePath) {
+          try {
+            await unlink(savedFilePath)
+          } catch (cleanupError) {
+            console.error(
+              'Unable to clean up failed material upload',
+              cleanupError,
+            )
+          }
+        }
+
+        set.status = 500
+        return { error: 'Unable to save uploaded file' }
+      }
+    },
+    { parse: 'none' },
+  )
 }
 
 // Retain the existing export with safe default authorization.
